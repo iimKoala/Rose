@@ -6,6 +6,8 @@ Routes and handles different WebSocket message types
 """
 
 import asyncio
+import base64
+import binascii
 import json
 import logging
 import os
@@ -26,6 +28,7 @@ from injection.overlay.overlay_manager import ltk_failure_cause
 from utils.core.paths import get_user_data_dir, get_asset_path, get_injection_dir, open_folder_in_explorer
 from utils.core.issue_reporter import clear_issues, read_issues_tail, remove_issues
 from utils.core.junction import is_junction, safe_remove_entry, link_or_extract
+from utils.core.safe_extract import MOD_ARCHIVE_SUFFIXES
 from utils.core.utilities import get_base_skin_id_for_chroma
 from ui.handlers.randomization_handler import cancel_random_mode_for_selection
 from .account_handlers import AccountHandlersMixin
@@ -71,24 +74,105 @@ BACKGROUND_MESSAGE_TYPES = frozenset({
     "request-manage-categories",
     "request-manage-champion-mods",
     "request-manage-category-mods",
+    "set-champion-mod-image",
     "delete-champion-mod",
+    "delete-champion-mods",
     "delete-category-mod",
+    "delete-category-mods",
     "rename-champion-mod",
     "rename-category-mod",
 })
 
 
 def _mod_thumbnail(mod_folder: Path) -> Optional[Path]:
-    """Return a mod folder's preview image (.fantome mods ship a PNG, .modpkg a WebP)."""
-    for name in ("image.png", "image.webp"):
-        thumbnail_path = mod_folder / "META" / name
+    """Return a stored mod's preview image (.fantome mods ship a PNG, .modpkg a
+    WebP): in a folder's META, beside an archive under its name."""
+    if mod_folder.is_file():
+        candidates = [mod_folder.with_suffix(suffix) for suffix in (".png", ".webp")]
+    else:
+        candidates = [mod_folder / "META" / name for name in ("image.png", "image.webp")]
+    for thumbnail_path in candidates:
         if thumbnail_path.is_file():
             return thumbnail_path
     return None
 
 
-def _choose_mod_file() -> Optional[Path]:
-    """Show a native file picker for a user-selected mod archive."""
+def _image_editable(mod_path: Path) -> bool:
+    """A stored folder holds its image (META/image.png); an archive has it
+    beside it, under its name (ModStorageService.set_champion_mod_image)."""
+    return mod_path.is_dir() or mod_path.suffix.lower() in MOD_ARCHIVE_SUFFIXES
+
+
+def _mod_thumbnail_details(
+    mod_folder: Path,
+    mods_root: Path,
+    port: int,
+) -> tuple[Optional[str], Optional[str]]:
+    thumbnail_path = _mod_thumbnail(mod_folder)
+    if thumbnail_path is None:
+        return None, None
+    relative_path = str(thumbnail_path.relative_to(mods_root)).replace("\\", "/")
+    quoted_path = quote(relative_path, safe="/")
+    version = thumbnail_path.stat().st_mtime_ns
+    return relative_path, f"http://127.0.0.1:{port}/mod-asset/{quoted_path}?v={version}"
+
+
+# LTK Manager's rule for a base skin that uses another skin's model or name:
+# its patcher turns the whole champion WAD off in game (a "skinhack")
+SKINHACK_RULE = "bin/skinhack"
+
+
+def _rejected_import(item: dict, result: dict) -> dict:
+    """The import error for a mod LTK Manager will turn off in game. "code"
+    picks the panel's (translated) text; "error" is for the log."""
+    problems = result.get("problems") or []
+    reason = " ".join(p.get("description") or p.get("title") or "" for p in problems).strip()
+    if any(p.get("rule") == SKINHACK_RULE for p in problems):
+        code, error = "ltk_skinhack", "LTK Manager considers this mod a skinhack, so it can't be played"
+    else:
+        code = "ltk_rejected"
+        error = "LTK Manager found problems it can't repair in this mod" + (f" ({reason})" if reason else "") + \
+            ", so it can't be played"
+    return {"fileName": item.get("fileName", ""), "error": error, "code": code, "reason": reason}
+
+
+def _choose_mod_files() -> list[Path]:
+    """Show a native file picker for one or more user-selected mod archives."""
+    root = None
+    try:
+        import tkinter as tk
+        from tkinter import filedialog
+
+        root = tk.Tk()
+        root.withdraw()
+        try:
+            root.attributes("-topmost", True)
+        except Exception:
+            pass
+        selected_files = filedialog.askopenfilenames(
+            title="Select Rose mod files",
+            filetypes=[
+                ("Rose mods", "*.fantome *.zip *.modpkg"),
+                ("Fantome mods", "*.fantome"),
+                ("ZIP mods", "*.zip"),
+                ("Mod packages", "*.modpkg"),
+                ("All files", "*.*"),
+            ],
+        )
+        return [Path(selected) for selected in selected_files]
+    except Exception as exc:  # noqa: BLE001
+        log.error("[SkinMonitor] Could not open the mod file picker: %s", exc)
+        return []
+    finally:
+        if root is not None:
+            try:
+                root.destroy()
+            except Exception:
+                pass
+
+
+def _choose_mod_image_file() -> Optional[Path]:
+    """Show a native file picker for a skin mod preview image."""
     root = None
     try:
         import tkinter as tk
@@ -101,19 +185,13 @@ def _choose_mod_file() -> Optional[Path]:
         except Exception:
             pass
         selected = filedialog.askopenfilename(
-            title="Select a Rose mod file",
-            filetypes=[
-                ("Rose mods", "*.fantome *.zip *.modpkg"),
-                ("Fantome mods", "*.fantome"),
-                ("ZIP mods", "*.zip"),
-                ("Mod packages", "*.modpkg"),
-                ("All files", "*.*"),
-            ],
+            title="Select a PNG image for the skin mod",
+            filetypes=[("PNG images", "*.png")],
         )
         return Path(selected) if selected else None
     except Exception as exc:  # noqa: BLE001
-        log.error("[SkinMonitor] Could not open the mod file picker: %s", exc)
-        return None
+        log.error("[ManageMods] Could not open the skin mod image picker: %s", exc)
+        raise RuntimeError(f"Could not open image picker: {exc}") from exc
     finally:
         if root is not None:
             try:
@@ -316,10 +394,16 @@ class MessageHandler(AccountHandlersMixin):
             self._handle_dismiss_custom_mod(payload)
         elif payload_type == "delete-champion-mod":
             self._handle_delete_champion_mod(payload)
+        elif payload_type == "delete-champion-mods":
+            self._handle_delete_champion_mods(payload)
         elif payload_type == "delete-category-mod":
             self._handle_delete_category_mod(payload)
+        elif payload_type == "delete-category-mods":
+            self._handle_delete_category_mods(payload)
         elif payload_type == "rename-champion-mod":
             self._handle_rename_champion_mod(payload)
+        elif payload_type == "set-champion-mod-image":
+            self._handle_set_champion_mod_image(payload)
         elif payload_type == "rename-category-mod":
             self._handle_rename_category_mod(payload)
         elif payload_type == "dismiss-historic":
@@ -899,6 +983,26 @@ class MessageHandler(AccountHandlersMixin):
                         'detail': builtins,
                     }
 
+                # Category: LTK Manager's own programs set to run as
+                # administrator (before the LTF category: it names LTK Manager)
+                if "ltk manager is set to run as administrator" in ml:
+                    programs = msg.split('(', 1)[1].rsplit(')', 1)[0].strip() if '(' in msg else ''
+                    return {
+                        'code': 'LTK_ELEVATED',
+                        'text': 'LTK Manager set to run as administrator -> turn it off',
+                        'detail': programs,
+                    }
+
+                # Category: LTK Manager's automatic mod check took minutes while
+                # the game loaded (before the LTF category: it names LTK Manager)
+                if "automatic mod check took" in ml:
+                    took = re.search(r"took (\d+)s", msg)
+                    return {
+                        'code': 'LTK_SLOW_MOD_CHECK',
+                        'text': 'LTK Manager mod check slows loading -> turn it off',
+                        'detail': took.group(1) if took else '',
+                    }
+
                 # Category: the League client runs as administrator (checked on
                 # each client connection; before the Windows account category)
                 if "can't apply skins" in ml and 'league client runs as administrator' in ml:
@@ -946,7 +1050,7 @@ class MessageHandler(AccountHandlersMixin):
                 )
                 is_ltf_report = (
                     is_import_failure
-                    or 'ltk_bridge.log' in fl
+                    or 'ltk_api.log' in fl
                     or 'ltf' in ml or 'ltk patcher' in ml or 'ltk manager' in ml
                 )
                 if is_ltf_report:
@@ -1077,14 +1181,11 @@ class MessageHandler(AccountHandlersMixin):
             thumbnail_relative_path = None
             thumbnail_url = None
             try:
-                if entry.path.is_dir():
-                    thumbnail_path = _mod_thumbnail(entry.path)
-                    if thumbnail_path is not None:
-                        thumbnail_relative_path = str(
-                            thumbnail_path.relative_to(self.mod_storage.mods_root)
-                        ).replace("\\", "/")
-                        quoted_path = quote(thumbnail_relative_path, safe="/")
-                        thumbnail_url = f"http://127.0.0.1:{self.port}/mod-asset/{quoted_path}"
+                thumbnail_relative_path, thumbnail_url = _mod_thumbnail_details(
+                    entry.path,
+                    self.mod_storage.mods_root,
+                    self.port,
+                )
             except Exception as e:
                 log.debug('[SkinMonitor] Could not build mod thumbnail URL: %s', e)
 
@@ -1100,6 +1201,7 @@ class MessageHandler(AccountHandlersMixin):
                     "relativePath": str(relative_path).replace("\\", "/"),
                     "thumbnailRelativePath": thumbnail_relative_path,
                     "thumbnailUrl": thumbnail_url,
+                    "imageEditable": _image_editable(entry.path),
                 }
             )
 
@@ -1175,14 +1277,11 @@ class MessageHandler(AccountHandlersMixin):
             thumbnail_relative_path = None
             thumbnail_url = None
             try:
-                if entry.path.is_dir():
-                    thumbnail_path = _mod_thumbnail(entry.path)
-                    if thumbnail_path is not None:
-                        thumbnail_relative_path = str(
-                            thumbnail_path.relative_to(self.mod_storage.mods_root)
-                        ).replace("\\", "/")
-                        quoted_path = quote(thumbnail_relative_path, safe="/")
-                        thumbnail_url = f"http://127.0.0.1:{self.port}/mod-asset/{quoted_path}"
+                thumbnail_relative_path, thumbnail_url = _mod_thumbnail_details(
+                    entry.path,
+                    self.mod_storage.mods_root,
+                    self.port,
+                )
             except Exception as e:
                 log.debug(f"[SkinMonitor] No thumbnail for mod {entry.path}: {e}")
             mods_payload.append(
@@ -1196,6 +1295,7 @@ class MessageHandler(AccountHandlersMixin):
                     "relativePath": str(relative_path).replace("\\", "/"),
                     "thumbnailRelativePath": thumbnail_relative_path,
                     "thumbnailUrl": thumbnail_url,
+                    "imageEditable": _image_editable(entry.path),
                 }
             )
         return mods_payload
@@ -1950,14 +2050,78 @@ class MessageHandler(AccountHandlersMixin):
                 "error": str(exc),
             }))
 
+    def _handle_delete_champion_mods(self, payload: dict) -> None:
+        """Delete selected skin mods and report each result in one response."""
+        champion_id = payload.get("championId")
+        mods = payload.get("mods")
+        if not self.mod_storage:
+            error = "Mod storage is not available"
+            results = []
+        elif not isinstance(mods, list) or not mods:
+            error = "At least one skin mod is required"
+            results = []
+        else:
+            error = None
+            results = []
+            for mod in mods:
+                if not isinstance(mod, dict):
+                    results.append({"success": False, "error": "Invalid mod entry"})
+                    continue
+                mod_name = mod.get("modName")
+                relative_path = mod.get("relativePath")
+                try:
+                    deleted = self.mod_storage.delete_champion_mod(
+                        champion_id,
+                        mod_name=mod_name,
+                        relative_path=relative_path,
+                    )
+                    if deleted:
+                        self._clear_active_selection_if_matches(champion_id, relative_path)
+                        results.append({
+                            "success": True,
+                            "modName": mod_name,
+                            "relativePath": relative_path,
+                        })
+                    else:
+                        results.append({
+                            "success": False,
+                            "modName": mod_name,
+                            "relativePath": relative_path,
+                            "error": "Mod not found",
+                        })
+                except Exception as exc:
+                    log.error("[DeleteMod] Failed to delete champion mod %s: %s", mod_name, exc)
+                    results.append({
+                        "success": False,
+                        "modName": mod_name,
+                        "relativePath": relative_path,
+                        "error": str(exc),
+                    })
+
+        deleted_count = sum(result.get("success", False) for result in results)
+        failures = len(results) - deleted_count
+        response = {
+            "type": "champion-mods-bulk-deleted",
+            "championId": champion_id,
+            "success": failures == 0 and error is None,
+            "partial": deleted_count > 0 and failures > 0,
+            "deletedCount": deleted_count,
+            "results": results,
+        }
+        if error:
+            response["error"] = error
+        self._send_response(json.dumps(response))
+
     def _clear_category_selection_if_matches(self, category: object, mod_name: object) -> None:
         """Clear live selection and mod historic if they point at the deleted category mod."""
         if not category or not mod_name:
             return
         target = f"{category}/{mod_name}".replace("\\", "/")
+        # An archive mod is selected by its path, extension included
+        targets = {target, f"{target}.fantome"}
 
         def _same_path(value: object) -> bool:
-            return bool(value) and str(value).replace("\\", "/") == target
+            return bool(value) and str(value).replace("\\", "/") in targets
 
         single_attr = {
             "maps": ("selected_map_mod", "map"),
@@ -2045,6 +2209,62 @@ class MessageHandler(AccountHandlersMixin):
                 "error": str(exc),
             }))
 
+    def _handle_delete_category_mods(self, payload: dict) -> None:
+        """Delete selected category mods and report each result in one response."""
+        category = payload.get("category")
+        mods = payload.get("mods")
+        if not self.mod_storage:
+            error = "Mod storage is not available"
+            results = []
+        elif not isinstance(mods, list) or not mods:
+            error = "At least one category mod is required"
+            results = []
+        else:
+            error = None
+            results = []
+            for mod in mods:
+                if not isinstance(mod, dict):
+                    results.append({"success": False, "error": "Invalid mod entry"})
+                    continue
+                mod_name = mod.get("modName")
+                try:
+                    deleted = self.mod_storage.delete_category_mod(category, mod_name)
+                    if deleted:
+                        self._clear_category_selection_if_matches(category, mod_name)
+                        results.append({"success": True, "modName": mod_name})
+                    else:
+                        results.append({
+                            "success": False,
+                            "modName": mod_name,
+                            "error": "Mod not found",
+                        })
+                except Exception as exc:
+                    log.error(
+                        "[DeleteMod] Failed to delete category mod %s/%s: %s",
+                        category,
+                        mod_name,
+                        exc,
+                    )
+                    results.append({
+                        "success": False,
+                        "modName": mod_name,
+                        "error": str(exc),
+                    })
+
+        deleted_count = sum(result.get("success", False) for result in results)
+        failures = len(results) - deleted_count
+        response = {
+            "type": "category-mods-bulk-deleted",
+            "category": category,
+            "success": failures == 0 and error is None,
+            "partial": deleted_count > 0 and failures > 0,
+            "deletedCount": deleted_count,
+            "results": results,
+        }
+        if error:
+            response["error"] = error
+        self._send_response(json.dumps(response))
+
     def _sync_selected_custom_mod_display_name(
         self,
         champion_id: object,
@@ -2127,6 +2347,61 @@ class MessageHandler(AccountHandlersMixin):
                 "success": False,
                 "championId": champion_id,
                 "modName": mod_name,
+                "error": str(exc),
+            }))
+
+    def _handle_set_champion_mod_image(self, payload: dict) -> None:
+        """Add or replace a skin mod preview image and refresh its cache URL."""
+        champion_id = payload.get("championId")
+        relative_path = payload.get("relativePath")
+        try:
+            if not self.mod_storage:
+                raise RuntimeError("Mod storage is not available")
+            if not champion_id or not isinstance(relative_path, str):
+                raise ValueError("Champion ID and mod path are required")
+
+            selected_image = _choose_mod_image_file()
+            if selected_image is None:
+                self._send_response(json.dumps({
+                    "type": "champion-mod-image-updated",
+                    "success": False,
+                    "cancelled": True,
+                    "championId": champion_id,
+                }))
+                return
+
+            from PIL import Image
+
+            try:
+                image_context = Image.open(selected_image)
+            except (OSError, ValueError) as exc:
+                raise ValueError("The selected file is not a valid PNG image") from exc
+            with image_context as image:
+                if image.format != "PNG":
+                    raise ValueError("The selected file is not a PNG image")
+                if image.width > 4096 or image.height > 4096:
+                    raise ValueError("Image dimensions must be 4096 by 4096 pixels or smaller")
+                image.verify()
+
+            image_path = self.mod_storage.set_champion_mod_image(
+                champion_id,
+                relative_path,
+                selected_image,
+            )
+            log.info("[ManageMods] Updated skin mod image: %s", image_path)
+            self._send_response(json.dumps({
+                "type": "champion-mod-image-updated",
+                "success": True,
+                "championId": champion_id,
+                "relativePath": relative_path,
+            }))
+        except Exception as exc:
+            log.error("[ManageMods] Failed to update skin mod image: %s", exc)
+            self._send_response(json.dumps({
+                "type": "champion-mod-image-updated",
+                "success": False,
+                "championId": champion_id,
+                "relativePath": relative_path,
                 "error": str(exc),
             }))
 
@@ -2903,12 +3178,106 @@ class MessageHandler(AccountHandlersMixin):
                 self.websocket_server.broadcast(message), self.websocket_server.loop
             )
     
-    def _send_mod_import_started(self, mod_file: Path) -> None:
-        """Tell the plugins a picked mod is being imported; the folder-opened-response ends it"""
-        self._send_response(json.dumps({
+    # Client phases where LTK Manager belongs to the game's injection
+    _MOD_CHECK_BUSY_PHASES = frozenset({"ChampSelect", "FINALIZATION", "GameStart", "InProgress", "Reconnect"})
+    # Client phases where the base-skin fix of an added skin waits until the client is idle
+    # (injection.baseskin.library): it rewrites the whole mod, which neither the countdown's
+    # staging nor a running game should share the disk with
+    _BASE_SKIN_WAIT_PHASES = frozenset({"FINALIZATION", "GameStart", "InProgress", "Reconnect"})
+
+    def _fix_base_skin(self, imported: list[dict], game_dir) -> None:
+        """Make each just-imported skin match the base skin's identity (its
+        sound banks, bank units, SKN/SKL padding and championSkinName: see
+        injection.baseskin) so LTK Manager does not take it for a skinhack,
+        writing the mod again only when it did not. A mod written again gets
+        "baseSkin" ({"fixes": how many}). This needs the game's files, not
+        LTK Manager, so it also runs during champion select. A mod it cannot
+        read is left as it was added."""
+        if game_dir is None or not imported:
+            return
+        for item in imported:
+            name = item.get("modName") or item.get("fileName") or ""
+            try:
+                from injection.baseskin.library import describe, fix_stored_mod
+
+                storage = getattr(self, "mod_storage", None)
+                result = fix_stored_mod(storage, Path(item["path"]), Path(game_dir))
+            except Exception as e:  # noqa: BLE001 - a fix must never fail the import
+                log.warning(f"[BASESKIN] Could not check {name} against the base skin: {e}")
+                continue
+            if not result.changed:
+                log.info(f"[BASESKIN] {name} already matches the base skin")
+                continue
+            item["baseSkin"] = {"fixes": result.fixes}
+            log.info(f"[BASESKIN] Fixed {name} so LTK Manager does not take it for a skinhack: {describe(result)}")
+            for note in result.findings.notes:
+                log.debug(f"[BASESKIN] {name}: {note}")
+
+    def _check_imported_mods(self, imported: list[dict], errors: list[dict], remove, skins: bool = False) -> list[dict]:
+        """Make each just-imported custom skin (*skins*: not a map, font...
+        mod) match the base skin (_fix_base_skin), have LTK Manager check each
+        mod and repair what it can, and return the mods kept. One LTK Manager
+        will still turn off in game (a skinhack, a problem it cannot repair) is
+        not added: *remove* deletes it again, and it joins *errors* with the
+        reason. A kept mod gets the verdict as "health". LTK Manager's check is
+        skipped during champion select and games, where it is the game's; from
+        the countdown on, the base-skin fix waits for the client to be idle."""
+        injection_manager = getattr(self, "injection_manager", None)
+        injector = getattr(injection_manager, "injector", None)
+        overlay = getattr(injector, "overlay_manager", None)
+        phase = getattr(getattr(self, "shared_state", None), "phase", None)
+        injecting = bool(getattr(injection_manager, "_injection_in_progress", False))
+        if skins and imported:
+            if phase in self._BASE_SKIN_WAIT_PHASES or injecting:
+                log.info("[BASESKIN] The added skins are matched to the base skin once the client is idle, "
+                         "not during the countdown or a game")
+            else:
+                # Before LTK Manager's check, so its verdict is on the mod as it will be played
+                game_dir = getattr(overlay, "game_dir", None) or getattr(injector, "game_dir", None)
+                self._fix_base_skin(imported, game_dir)
+        if overlay is None or not imported:
+            return imported
+        if phase in self._MOD_CHECK_BUSY_PHASES or injecting:
+            log.info("[MODCHECK] Not checking the added mods with LTK Manager during champion select or a game")
+            return imported
+        self._send_response(json.dumps({"type": "mod-import-checking", "fileCount": len(imported)}))
+        kept = []
+        for item in imported:
+            try:
+                result = overlay.check_mod(Path(item["path"]), item.get("modName") or Path(item["path"]).name)
+            except Exception as e:  # noqa: BLE001 - a check must never fail the import
+                log.warning(f"[MODCHECK] Could not check {item.get('modName')}: {e}")
+                result = None
+            if result and result.get("problems"):
+                rejection = _rejected_import(item, result)
+                try:
+                    remove(item)
+                except Exception as e:  # noqa: BLE001 - kept, with the warning, rather than half removed
+                    log.warning(f"[MODCHECK] Could not remove {item.get('modName')} again: {e}")
+                    item["health"] = result
+                    kept.append(item)
+                    continue
+                log.warning(f"[MODCHECK] Not adding {item.get('modName')}: {rejection['error']}")
+                errors.append(rejection)
+                continue
+            if result is not None:
+                item["health"] = result
+                storage = getattr(self, "mod_storage", None)
+                if result.get("repaired") and storage is not None:
+                    # LTK Manager wrote the mod again: the manifest finds it by its new hashes
+                    storage.refresh_mod_hashes(Path(item["path"]))
+            kept.append(item)
+        return kept
+
+    def _send_mod_import_started(self, mod_files: list[Path]) -> None:
+        """Tell the plugins selected mods are being imported."""
+        payload = {
             "type": "mod-import-started",
-            "fileName": mod_file.name,
-        }))
+            "fileCount": len(mod_files),
+        }
+        if len(mod_files) == 1:
+            payload["fileName"] = mod_files[0].name
+        self._send_response(json.dumps(payload))
 
     def _send_settings_save_success(self) -> None:
         """Send settings save success response"""
@@ -2958,15 +3327,15 @@ class MessageHandler(AccountHandlersMixin):
             log.debug(f"[SkinMonitor] Error during folder cleanup: {e}")
     
     def _handle_add_custom_mods_category_selected(self, payload: dict) -> None:
-        """Open a file picker and import one mod into the selected category."""
+        """Open a file picker and import selected mods into the selected category."""
         category = payload.get("category")
         try:
             if category not in self.mod_storage.MOD_CATEGORIES:
                 log.warning(f"[SkinMonitor] Invalid category: {category}")
                 return
 
-            selected_mod_file = _choose_mod_file()
-            if selected_mod_file is None:
+            selected_mod_files = _choose_mod_files()
+            if not selected_mod_files:
                 self._send_response(json.dumps({
                     "type": "folder-opened-response",
                     "success": False,
@@ -2975,22 +3344,52 @@ class MessageHandler(AccountHandlersMixin):
                 }))
                 return
 
-            self._send_mod_import_started(selected_mod_file)
-            mod_folder, mod_name = self.mod_storage.import_category_mod_file(
-                category,
-                selected_mod_file,
+            self._send_mod_import_started(selected_mod_files)
+            imported = []
+            errors = []
+            for mod_file in selected_mod_files:
+                try:
+                    mod_folder, mod_name = self.mod_storage.import_category_mod_file(
+                        category,
+                        mod_file,
+                    )
+                    imported.append({
+                        "fileName": mod_file.name,
+                        "path": str(mod_folder),
+                        "modName": mod_name,
+                    })
+                    log.info(
+                        f"[SkinMonitor] Imported {category} mod {mod_name} to {mod_folder}"
+                    )
+                except Exception as exc:
+                    log.error(
+                        f"[SkinMonitor] Failed to import {category} mod {mod_file.name}: {exc}"
+                    )
+                    errors.append({"fileName": mod_file.name, "error": str(exc)})
+
+            imported = self._check_imported_mods(
+                imported, errors,
+                lambda item: self.mod_storage.delete_category_mod(category, item["modName"]),
             )
-            log.info(
-                f"[SkinMonitor] Imported {category} mod {mod_name} to {mod_folder}"
-            )
-            
             response_payload = {
                 "type": "folder-opened-response",
-                "success": True,
+                "success": bool(imported) and not errors,
+                "partial": bool(imported) and bool(errors),
                 "category": category,
-                "path": str(mod_folder),
-                "modName": mod_name,
+                "imported": imported,
+                "importErrors": errors,
             }
+            if imported:
+                response_payload.update({
+                    "path": imported[0]["path"],
+                    "modName": imported[0]["modName"],
+                })
+            if errors and not imported:
+                response_payload["error"] = (
+                    errors[0]["error"]
+                    if len(selected_mod_files) == 1
+                    else "Failed to import all selected mods"
+                )
             self._send_response(json.dumps(response_payload))
         except Exception as e:
             log.error(f"[SkinMonitor] Failed to import {category} mod: {e}")
@@ -3275,8 +3674,8 @@ class MessageHandler(AccountHandlersMixin):
                     self._send_response(json.dumps(response_payload))
                     return
 
-                selected_mod_file = _choose_mod_file()
-                if selected_mod_file is None:
+                selected_mod_files = _choose_mod_files()
+                if not selected_mod_files:
                     self._send_response(json.dumps({
                         "type": "folder-opened-response",
                         "success": False,
@@ -3285,27 +3684,58 @@ class MessageHandler(AccountHandlersMixin):
                     }))
                     return
 
-                self._send_mod_import_started(selected_mod_file)
-                mod_folder, target_manifest, mod_name = self.mod_storage.import_mod_file(
-                    champion_id,
-                    selected_mod_file,
-                    skin_ids,
+                self._send_mod_import_started(selected_mod_files)
+                imported = []
+                errors = []
+                for mod_file in selected_mod_files:
+                    try:
+                        mod_folder, target_manifest, mod_name = self.mod_storage.import_mod_file(
+                            champion_id,
+                            mod_file,
+                            skin_ids,
+                        )
+                        imported.append({
+                            "fileName": mod_file.name,
+                            "path": str(mod_folder),
+                            "modName": mod_name,
+                            "targetManifest": str(target_manifest),
+                        })
+                        log.info(
+                            f"[SkinMonitor] Imported mod for champion "
+                            f"{champion_id}, mod {mod_name}, targets {skin_ids}"
+                        )
+                    except Exception as exc:
+                        log.error(
+                            f"[SkinMonitor] Failed to import skin mod {mod_file.name}: {exc}"
+                        )
+                        errors.append({"fileName": mod_file.name, "error": str(exc)})
+
+                imported = self._check_imported_mods(
+                    imported, errors,
+                    lambda item: self.mod_storage.delete_champion_mod(champion_id, mod_name=item["modName"]),
+                    skins=True,
                 )
-                
-                log.info(
-                    f"[SkinMonitor] Imported mod for champion "
-                    f"{champion_id}, mod {mod_name}, targets {skin_ids}"
-                )
-                
                 response_payload = {
                     "type": "folder-opened-response",
-                    "success": True,
-                    "path": str(mod_folder),
+                    "success": bool(imported) and not errors,
+                    "partial": bool(imported) and bool(errors),
+                    "imported": imported,
+                    "importErrors": errors,
                     "championFolder": str(self.mod_storage.get_champion_dir(champion_id)),
-                    "modName": mod_name,
                     "skinIds": skin_ids,
-                    "targetManifest": str(target_manifest),
                 }
+                if imported:
+                    response_payload.update({
+                        "path": imported[0]["path"],
+                        "modName": imported[0]["modName"],
+                        "targetManifest": imported[0]["targetManifest"],
+                    })
+                if errors and not imported:
+                    response_payload["error"] = (
+                        errors[0]["error"]
+                        if len(selected_mod_files) == 1
+                        else "Failed to import all selected mods"
+                    )
                 self._send_response(json.dumps(response_payload))
         except Exception as e:
             log.error(f"[SkinMonitor] Failed to handle skin selection: {e}")

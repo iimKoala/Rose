@@ -28,6 +28,10 @@ else:
 
 # Icons have been moved to assets folder, no separate icons directory needed
 
+# The tray collector ships within assets, using the same frozen path resolver.
+if not Path('assets/diagnostics/Diagnose-Rose.ps1').is_file():
+    raise RuntimeError("Startup diagnostic collector is missing from assets/diagnostics.")
+
 # Injection tools - separate binaries (.exe, .dll) from data files (.bat)
 import os
 
@@ -166,6 +170,14 @@ hiddenimports = [
     'injection.tools.tools_manager',
     'injection.loadingname',
     'injection.loadingname.loading_name',
+    'injection.baseskin',
+    'injection.baseskin.audio',
+    'injection.baseskin.bnk',
+    'injection.baseskin.library',
+    'injection.baseskin.package',
+    'injection.baseskin.propbin',
+    'injection.baseskin.steps',
+    'injection.baseskin.wad',
     'lcu',
     'lcu.core',
     'lcu.core.client',
@@ -222,6 +234,7 @@ hiddenimports = [
     'utils.core',
     'utils.core.logging',
     'utils.core.paths',
+    'utils.core.startup_diagnostics',
     'utils.core.utilities',
     'utils.core.validation',
     'utils.core.normalization',
@@ -240,8 +253,10 @@ hiddenimports = [
     'utils.download.hash_updater',
     'utils.integration',
     'utils.integration.tray_manager',
+    'utils.integration.diagnostics_progress',
     'utils.integration.tray_settings',
     'utils.integration.pengu_loader',
+    'utils.integration.startup_verifier',
     'utils.threading',
     'utils.threading.thread_manager',
     'ui',
@@ -289,6 +304,9 @@ hiddenimports = [
     # Networking
     'requests',
     'urllib3',
+    # A SOCKS system proxy (#454): requests loads it through urllib3's contrib
+    'socks',
+    'urllib3.contrib.socks',
     'websocket',
     'websockets',
 
