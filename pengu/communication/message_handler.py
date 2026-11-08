@@ -32,6 +32,7 @@ from utils.core.safe_extract import MOD_ARCHIVE_SUFFIXES
 from utils.core.utilities import get_base_skin_id_for_chroma
 from ui.handlers.randomization_handler import cancel_random_mode_for_selection
 from .account_handlers import AccountHandlersMixin
+from .mod_store_handlers import ModStoreHandlersMixin
 from utils.system.admin_utils import (
     is_admin,
     is_registered_for_autostart,
@@ -200,7 +201,7 @@ def _choose_mod_image_file() -> Optional[Path]:
                 pass
 
 
-class MessageHandler(AccountHandlersMixin):
+class MessageHandler(AccountHandlersMixin, ModStoreHandlersMixin):
     """Handles routing and processing of WebSocket messages"""
     
     def __init__(
@@ -421,6 +422,9 @@ class MessageHandler(AccountHandlersMixin):
             self._handle_party_get_state(payload)
         # Account switching messages: routed in account_handlers.py
         elif self._route_account_message(payload_type, payload):
+            pass
+        # Mod store messages (the Rose mod store window): routed in mod_store_handlers.py
+        elif self._route_mod_store_message(payload_type, payload):
             pass
         elif payload.get("skin"):
             # Handle skin detection message
