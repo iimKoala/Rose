@@ -251,18 +251,19 @@ class AccountSwitchingGUI:
         ).pack(side=tk.TOP, anchor=tk.W)
 
         # Title
-        title_label = ttk.Label(
+        self.title_label = ctk.CTkLabel(
             header_frame,
             text="ACCOUNTS",
-            style='Title.TLabel'
+            font=ctk.CTkFont(family=self.title_font, size=30, weight="bold"),  # CTk sizes are pixels: 30 px = the old 22 pt title
+            text_color=THEME["text"],
         )
-        title_label.pack(side=tk.LEFT)
+        self.title_label.pack(side=tk.LEFT)
 
         # Account count
-        self.account_count_label = ttk.Label(
+        self.account_count_label = ctk.CTkLabel(
             header_frame,
             text=f"({self.account_manager.get_account_count()} accounts)",
-            style='Subtitle.TLabel'
+            text_color=THEME["muted"],
         )
         self.account_count_label.pack(side=tk.RIGHT)
 
@@ -271,19 +272,32 @@ class AccountSwitchingGUI:
         search_frame = ttk.Frame(self.accounts_view)
         search_frame.pack(fill=tk.X, padx=10, pady=(0, 5))
 
-        ttk.Label(search_frame, text="Search:").pack(side=tk.LEFT, padx=(0, 5))
-
-        self.search_entry = ttk.Entry(search_frame, width=30)
+        self.search_entry = ctk.CTkEntry(
+            search_frame,
+            placeholder_text="Search Riot ID or note",
+            fg_color=THEME["panel"],
+            text_color=THEME["text"],
+            border_color=THEME["border"],
+            height=32,
+        )
         self.search_entry.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 10))
         self.search_entry.bind('<KeyRelease>', lambda _: self._load_accounts())
 
-        ttk.Label(search_frame, text="Region:").pack(side=tk.LEFT, padx=(0, 5))
-
         # Regions are filled in by _load_accounts, so new ones show up
-        self.region_combo = ttk.Combobox(search_frame, values=["All regions"], state="readonly", width=12)
+        self.region_combo = ctk.CTkOptionMenu(
+            search_frame,
+            values=["All regions"],
+            command=lambda _: self._load_accounts(),
+            fg_color=THEME["panel"],
+            text_color=THEME["text"],
+            button_color=THEME["border"],  # CTkOptionMenu has no border_color
+            button_hover_color=THEME["gold_dark"],
+            dropdown_fg_color=THEME["panel"],
+            dropdown_text_color=THEME["text"],
+            dropdown_hover_color=THEME["border"],
+        )
         self.region_combo.set("All regions")
         self.region_combo.pack(side=tk.LEFT, padx=(0, 5))
-        self.region_combo.bind('<<ComboboxSelected>>', lambda _: self._load_accounts())
 
     def _create_account_list(self) -> None:
         """Create the account list section with a tier sidebar"""
@@ -450,7 +464,7 @@ class AccountSwitchingGUI:
 
         # Keep the region list current, so a newly added region can be picked
         regions = sorted({acc.region for acc in all_accounts if acc.region})
-        self.region_combo.config(values=["All regions"] + regions)
+        self.region_combo.configure(values=["All regions"] + regions)
 
         # Filter by search text: the name shown in the list (Riot ID, or username before first sign-in) or note
         search_text = self.search_entry.get().strip().lower()
@@ -476,7 +490,7 @@ class AccountSwitchingGUI:
 
         # Update account count (all saved accounts, not just the ones the filter shows)
         count = len(all_accounts)
-        self.account_count_label.config(text=f"{len(accounts)} of {len(all_accounts)} accounts")
+        self.account_count_label.configure(text=f"{len(accounts)} of {len(all_accounts)} accounts")
         self._update_tier_sidebar()
         self._on_account_select()
 
