@@ -83,11 +83,17 @@ class ModStore:
         uri = args.Uri
         if uri.startswith("ltk:"):
             args.Cancel = True
-            self._handle_install_link(uri, self.core.Source)
+            p = urlparse(self.core.Source)
+            origin = f"{p.scheme}://{p.hostname}"
+            self._handle_install_link(uri, origin)
         else:
             log.info(f"[ModStore] NavigationStarting on {_redact(self.core.Source)}: Uri={_redact(args.Uri)}")
 
     def _handle_install_link(self, uri, origin):
+        p = urlparse(origin)
+        if not (uri.startswith("ltk://install") and p.scheme == "https" and (p.hostname == "runeforge.dev" or p.hostname and p.hostname.endswith(".runeforge.dev"))):
+            log.info(f"[ModStore] Blocked install link: {_redact(uri)} from {_redact(origin)}")
+            return
         parsed = urlparse(uri)
         qs = parse_qs(parsed.query)
         url = qs.get("url", [""])[0]
