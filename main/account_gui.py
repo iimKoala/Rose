@@ -6,9 +6,12 @@ Account Switching GUI - Window for managing and switching between accounts
 
 import threading
 import tkinter as tk
+import customtkinter as ctk
 from pathlib import Path
 from tkinter import ttk, messagebox, filedialog, simpledialog
 from typing import Optional
+
+ctk.set_appearance_mode("dark")
 
 from utils.core.logging import get_logger
 from utils.core.paths import get_asset_path
@@ -69,11 +72,11 @@ class AccountSwitchingGUI:
     def _create_window(self) -> None:
         """Create the account switching window"""
         self.title_font = load_league_font()
-        self.window = tk.Toplevel(self.parent) if self.parent else tk.Tk()
+        self.window = ctk.CTkToplevel(self.parent) if self.parent else ctk.CTk()
         self.window.title("Rose - Account Switcher")
         self.window.geometry("1000x650")
         self.window.minsize(820, 520)
-        self.window.configure(background=THEME["bg"])
+        self.window.configure(fg_color=THEME["bg"])
         self.window.resizable(True, True)
 
         # Center the window
@@ -727,7 +730,7 @@ def open_account_switcher_thread(parent: Optional[tk.Tk] = None) -> None:
             pass  # window is gone; open a new one
 
     def _open():
-        root = tk.Tk()
+        root = ctk.CTk()
         root.withdraw()
         show_account_switcher(root)
         root.mainloop()
@@ -738,7 +741,7 @@ def open_account_switcher_thread(parent: Optional[tk.Tk] = None) -> None:
 
 if __name__ == "__main__":
     # Manual test: python -m main.account_gui
-    root = tk.Tk()
+    root = ctk.CTk()
     root.withdraw()
     show_account_switcher(root)
     root.mainloop()
