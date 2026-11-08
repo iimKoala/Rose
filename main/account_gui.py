@@ -447,58 +447,27 @@ class AccountSwitchingGUI:
             border_width=1,
             border_color=THEME["border"],
         )
-        card.pack(fill=tk.X, padx=5, pady=3)
+        card.pack(fill=tk.X, padx=5, pady=4)
         self._cards[account.id] = card
 
         tier = (account.tier or "").strip().capitalize()
         if tier not in TIER_COLORS:
             tier = "Unranked"
         tier_colour = TIER_COLORS[tier]
+        apex = tier in ("Master", "Grandmaster", "Challenger")
+        ranked = bool(account.riot_id) and tier != "Unranked"
 
-        diamond_canvas = tk.Canvas(card, width=12, height=12, bg=THEME["card"], highlightthickness=0)
-        diamond_canvas.pack(side=tk.LEFT, padx=(8, 6), pady=6)
-        diamond_canvas.create_polygon(6, 0, 12, 6, 6, 12, 0, 6, fill=tier_colour)
+        def label(parent, text, colour=THEME["text"], size=12, bold=False, family=None, **kwargs):
+            font = ctk.CTkFont(family=family, size=size, weight="bold" if bold else "normal") if family \
+                else ctk.CTkFont(size=size, weight="bold" if bold else "normal")
+            return ctk.CTkLabel(parent, text=text, text_color=colour, font=font, height=size + 8, anchor="w", **kwargs)
 
-        info_frame = ctk.CTkFrame(card, fg_color="transparent")
-        info_frame.pack(side=tk.LEFT, fill=tk.X, expand=True, pady=6, padx=(0, 8))
+        # Big tier crest on the left (a tk.Canvas: CTk has no drawing widget)
+        crest = tk.Canvas(card, width=56, height=56, bg=THEME["card"], highlightthickness=0)
+        crest.pack(side=tk.LEFT, padx=(14, 12), pady=12)
+        self._draw_crest(crest, tier, 56)
 
-        name_text = account_label(account)
-        if account.region:
-            name_text += f" ({account.region})"
-        ctk.CTkLabel(
-            info_frame,
-            text=name_text,
-            font=ctk.CTkFont(weight="bold"),
-            text_color=THEME["text"],
-            anchor="w",
-        ).pack(fill=tk.X)
-
-        if not account.riot_id:
-            rank_text = "- sign in once to fill in Riot ID and rank"
-        elif account.tier:
-            rank_text = f"{account.tier} {account.division} {account.lp} LP".replace("  ", " ")
-        else:
-            rank_text = "Unranked"
-        ctk.CTkLabel(
-            info_frame,
-            text=rank_text,
-            text_color=THEME["text"],
-            anchor="w",
-        ).pack(fill=tk.X)
-
-        muted_parts = []
-        if account.level > 0:
-            muted_parts.append(f"Lvl {account.level}")
-        if account.note:
-            muted_parts.append(f"[{account.note}]")
-        if muted_parts:
-            ctk.CTkLabel(
-                info_frame,
-                text=" ".join(muted_parts),
-                text_color=THEME["muted"],
-                anchor="w",
-            ).pack(fill=tk.X)
-
+        # ACTIVE badge on the right (packed before the info column so it keeps its space)
         if account.is_active:
             ctk.CTkLabel(
                 card,
@@ -507,7 +476,57 @@ class AccountSwitchingGUI:
                 fg_color=THEME["panel"],
                 corner_radius=4,
                 font=ctk.CTkFont(weight="bold", size=10),
-            ).pack(side=tk.RIGHT, padx=(0, 8), pady=6)
+            ).pack(side=tk.RIGHT, padx=(0, 12), pady=6)
+
+        info = ctk.CTkFrame(card, fg_color="transparent")
+        info.pack(side=tk.LEFT, fill=tk.X, expand=True, pady=8, padx=(0, 8))
+
+        # Name #tag, region badge, level
+        top = ctk.CTkFrame(info, fg_color="transparent")
+        top.pack(fill=tk.X)
+        name, _, tag = (account.riot_id or "").partition("#")
+        label(top, name or account.username, THEME["text"] if account.riot_id else THEME["muted"],
+              size=17, bold=True, family=self.title_font).pack(side=tk.LEFT)
+        if tag:
+            label(top, f"#{tag}", THEME["muted"], size=13, family=self.title_font).pack(side=tk.LEFT, padx=(4, 0))
+        if account.region:
+            ctk.CTkLabel(top, text=account.region, text_color=THEME["text"], fg_color=THEME["panel"], corner_radius=4,
+                         font=ctk.CTkFont(size=10), height=18, width=34).pack(side=tk.LEFT, padx=(10, 0))
+        if account.level > 0:
+            label(top, f"Level {account.level}", THEME["muted"], size=11).pack(side=tk.LEFT, padx=(8, 0))
+
+        # Rank: tier and division, LP, LP bar
+        if not account.riot_id:
+            label(info, "Sign in once to see rank", THEME["muted"], size=12).pack(fill=tk.X, pady=(2, 0))
+        else:
+            rank_row = ctk.CTkFrame(info, fg_color="transparent")
+            rank_row.pack(fill=tk.X, pady=(2, 0))
+            tier_text = tier.upper() + (f" {account.division}" if account.division and not apex and ranked else "")
+            label(rank_row, tier_text, THEME["text"], size=16, bold=True, family=self.title_font).pack(side=tk.LEFT)
+            if ranked:
+                label(rank_row, f"{account.lp or 0} LP", THEME["gold"], size=12).pack(side=tk.LEFT, padx=(10, 0))
+            bar = tk.Canvas(info, width=180, height=4, bg=THEME["border"], highlightthickness=0)
+            bar.pack(anchor=tk.W, pady=(2, 0))
+            if ranked:
+                share = 1.0 if apex else min(account.lp or 0, 100) / 100
+                if share > 0:
+                    bar.create_rectangle(0, 0, int(180 * share), 4, fill=tier_colour, width=0)
+
+        # Last season and note
+        extra = []
+        if getattr(account, "last_season", ""):
+            extra.append(f"Last season {account.last_season}")
+        if account.note:
+            extra.append(account.note)
+        if extra:
+            label(info, "   ·   ".join(extra), THEME["muted"], size=11).pack(fill=tk.X, pady=(4, 0))
+
+    def _draw_crest(self, canvas, tier: str, size: int) -> None:
+        """A tier crest: diamond in the tier colour, a card-coloured inset, and a small tier diamond in the middle"""
+        colour = TIER_COLORS.get(tier, TIER_COLORS["Unranked"])
+        c = size / 2
+        for half, fill in ((c, colour), (c * 0.62, THEME["card"]), (c * 0.3, colour)):
+            canvas.create_polygon(c, c - half, c + half, c, c, c + half, c - half, c, fill=fill, outline="")
 
     def _load_accounts(self) -> None:
         """Load and display accounts, filtered and sorted"""
