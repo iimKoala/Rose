@@ -59,6 +59,7 @@ class AccountSwitchingGUI:
         self.window: Optional[tk.Toplevel] = None
         self._lock = threading.Lock()
         self._shown_accounts: list[Account] = []  # accounts in list order, after search/filter/sort
+        self._selected_id = None  # id of the currently selected account
 
         # Create the window
         self._create_window()
@@ -520,14 +521,28 @@ class AccountSwitchingGUI:
 
     def _selected_account(self) -> Optional[Account]:
         """The account selected in the list, if any"""
-        selection = self.account_listbox.curselection()
-        if not selection:
+        if not self._selected_id:
             return None
-        idx = selection[0]
-        return self._shown_accounts[idx] if idx < len(self._shown_accounts) else None
+        for acc in self._shown_accounts:
+            if acc.id == self._selected_id:
+                return acc
+        return None
+
+    def _select(self, account: Account) -> None:
+        """Programmatically select an account"""
+        self._selected_id = account.id
+        self._on_account_select()
 
     def _on_account_select(self, event=None) -> None:
         """Handle account selection"""
+        if event is not None:
+            selection = self.account_listbox.curselection()
+            if selection:
+                idx = selection[0]
+                self._selected_id = self._shown_accounts[idx].id if idx < len(self._shown_accounts) else None
+            else:
+                self._selected_id = None
+
         account = self._selected_account()
         state = tk.NORMAL if account else tk.DISABLED
         self.switch_btn.config(state=state)
