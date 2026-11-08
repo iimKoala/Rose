@@ -612,7 +612,7 @@
     
     // Try to load CSS from local server, fallback to inline styles
     const port = window.__roseBridge ? window.__roseBridge.port : 50000;
-    fetch(`http://127.0.0.1:${port}/plugin/ROSE-AccountSwitcher/css/styles.css`)
+    fetch(`http://127.0.0.1:${port}/plugin/ROSE-AccountSwitcher/css/styles.css`, { cache: "no-store" })
       .then((r) => r.text())
       .then((cssText) => { style.textContent = cssText; })
       .catch(() => {
