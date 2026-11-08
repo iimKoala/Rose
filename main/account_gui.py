@@ -240,10 +240,17 @@ class AccountSwitchingGUI:
         header_frame = ttk.Frame(self.accounts_view)
         header_frame.pack(fill=tk.X, padx=10, pady=(10, 5))
 
+        # Kicker, on its own line above the title (title and count share the line below)
+        ttk.Label(
+            header_frame,
+            text="RANKED SOLO / DUO",
+            style='Kicker.TLabel',
+        ).pack(side=tk.TOP, anchor=tk.W)
+
         # Title
         title_label = ttk.Label(
             header_frame,
-            text="🌹 Rose Account Switcher",
+            text="ACCOUNTS",
             style='Title.TLabel'
         )
         title_label.pack(side=tk.LEFT)
@@ -254,7 +261,7 @@ class AccountSwitchingGUI:
             text=f"({self.account_manager.get_account_count()} accounts)",
             style='Subtitle.TLabel'
         )
-        self.account_count_label.pack(side=tk.LEFT, padx=(5, 0))
+        self.account_count_label.pack(side=tk.RIGHT)
 
     def _create_search_bar(self) -> None:
         """Create search box and region dropdown above the account list"""
@@ -466,7 +473,7 @@ class AccountSwitchingGUI:
 
         # Update account count (all saved accounts, not just the ones the filter shows)
         count = len(all_accounts)
-        self.account_count_label.config(text=f"({count} account{'s' if count != 1 else ''})")
+        self.account_count_label.config(text=f"{len(accounts)} of {len(all_accounts)} accounts")
         self._update_tier_sidebar()
         self._on_account_select()
 
