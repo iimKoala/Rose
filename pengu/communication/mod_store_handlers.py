@@ -112,11 +112,40 @@ class ModStoreHandlersMixin:
 
     def _handle_mod_store_skins(self, payload: dict) -> None:
         """List available skins from the mod store."""
-        self._send_mod_store_response(payload, {"type": "mod-store-skins-response", "success": False, "error": "Not built yet"})
+        from lcu.core.client import LCU
+        try:
+            champion_id = payload.get("championId")
+            client = LCU()
+            if not client.ok:
+                self._send_mod_store_response(payload, {"type": "mod-store-skins-response", "success": False, "error": "Open League to choose skins"})
+                return
+            data = client.get(f"/lol-game-data/assets/v1/champions/{champion_id}.json")
+            if not data or "skins" not in data:
+                self._send_mod_store_response(payload, {"type": "mod-store-skins-response", "success": False, "error": "Failed to load skins"})
+                return
+            skins = [{"id": s["id"], "name": s["name"]} for s in data["skins"] if s.get("id")]
+            self._send_mod_store_response(payload, {"type": "mod-store-skins-response", "success": True, "skins": skins})
+        except Exception as e:
+            log.exception("mod-store-skins failed")
+            self._send_mod_store_response(payload, {"type": "mod-store-skins-response", "success": False, "error": str(e)})
 
     def _handle_mod_store_champions(self, payload: dict) -> None:
         """List available champions from the mod store."""
-        self._send_mod_store_response(payload, {"type": "mod-store-champions-response", "success": False, "error": "Not built yet"})
+        from lcu.core.client import LCU
+        try:
+            client = LCU()
+            if not client.ok:
+                self._send_mod_store_response(payload, {"type": "mod-store-champions-response", "success": False, "error": "Open League to choose a champion"})
+                return
+            data = client.get("/lol-game-data/assets/v1/champion-summary.json")
+            if not data:
+                self._send_mod_store_response(payload, {"type": "mod-store-champions-response", "success": False, "error": "Failed to load champions"})
+                return
+            champions = [{"id": c["id"], "name": c["name"]} for c in data if c.get("id", 0) > 0]
+            self._send_mod_store_response(payload, {"type": "mod-store-champions-response", "success": True, "champions": champions})
+        except Exception as e:
+            log.exception("mod-store-champions failed")
+            self._send_mod_store_response(payload, {"type": "mod-store-champions-response", "success": False, "error": str(e)})
 
     def _handle_mod_store_installed(self, payload: dict) -> None:
         """List installed mods from the mod store."""
