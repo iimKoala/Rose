@@ -149,4 +149,19 @@ class ModStoreHandlersMixin:
 
     def _handle_mod_store_installed(self, payload: dict) -> None:
         """List installed mods from the mod store."""
-        self._send_mod_store_response(payload, {"type": "mod-store-installed-response", "success": False, "error": "Not built yet"})
+        try:
+            suffix = ".origin.json"
+            mods = []
+            for note in Path(self.mod_storage.mods_root).rglob("*" + suffix):
+                try:
+                    origin = json.loads(note.read_text(encoding="utf-8"))
+                except (OSError, ValueError) as e:
+                    log.warning("Failed to read %s: %s", note, e)
+                    continue
+                base = note.name[:-len(suffix)]
+                stored = next((p for p in note.parent.iterdir() if p != note and (p.stem == base or p.name == base) and p.suffix.lower() in (".fantome", ".zip", ".modpkg")), None) or (note.parent / base if (note.parent / base).exists() else None)
+                mods.append({**origin, "storedFile": str(stored) if stored else ""})
+            self._send_mod_store_response(payload, {"type": "mod-store-installed-response", "success": True, "mods": mods})
+        except Exception as e:
+            log.exception("mod-store-installed failed")
+            self._send_mod_store_response(payload, {"type": "mod-store-installed-response", "success": False, "error": str(e)})

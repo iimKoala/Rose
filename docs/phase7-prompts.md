@@ -16,6 +16,8 @@ Facts the prompts rely on (checked Nov 8):
 - Rose's local bridge: WebSocket on 127.0.0.1, port in `get_state_dir() / "bridge_port.txt"`; messages are JSON
   with "type" and "requestId"; replies carry the same requestId.
 
+Lesson from 7B (Nov 8): the local model stops silently when a prompt sends it to a big file (message_handler.py, storage.py). Keep prompts self-contained: say which small file to edit and give the names and shapes it needs, instead of "like X in <big file>".
+
 ## Part 7B: Rose side
 
 ### 63. Mod store handlers file
@@ -93,7 +95,7 @@ In Rose source, main/mod_store.py: add request_rose(type, data, timeout=120) tha
 
 ### 76. Pick where it goes
 ```
-In Rose source, main/mod_store.py: add a picker window (a second pywebview window with HTML and a js_api) that self.start_install opens after the file is downloaded: "Champion skin" or a category from Rose's categories (maps, fonts, announcers, ui, voiceover, loading_screen, vfx, sfx, others; read the exact names from ModStorageService.MOD_CATEGORIES), a champion list from request_rose("mod-store-champions"), and the champion's skins as checkboxes from request_rose("mod-store-skins", {"championId": id}). Pre-select from the mod page: read the page title and its category text with self.window.evaluate_js before opening the picker. Install sends request_rose("mod-store-install", {...}) with the origin {source: "runeforge", slug, pageUrl, releaseId (from the signed link's /releases/<id>/ part if present), version (if the page shows one), name, author}. Cancel deletes the downloaded file. Change nothing else. Stop there.
+In Rose source, main/mod_store.py: add a picker window (a second pywebview window with HTML and a js_api) that self.start_install opens after the file is downloaded: "Champion skin" or a category from Rose's categories (exactly these names: maps, fonts, announcers, ui, voiceover, loading_screen, vfx, sfx, others), a champion list from request_rose("mod-store-champions"), and the champion's skins as checkboxes from request_rose("mod-store-skins", {"championId": id}). Pre-select from the mod page: read the page title and its category text with self.window.evaluate_js before opening the picker. Install sends request_rose("mod-store-install", {...}) with the origin {source: "runeforge", slug, pageUrl, releaseId (from the signed link's /releases/<id>/ part if present), version (if the page shows one), name, author}. Cancel deletes the downloaded file. Change nothing else. Stop there.
 ```
 
 ### 77. Rose bar and install result
