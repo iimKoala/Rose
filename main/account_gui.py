@@ -519,6 +519,92 @@ class AccountSwitchingGUI:
 
         return " ".join(parts)
 
+    def _create_account_card(self, parent, account):
+        """Create a card frame for an account."""
+        card = tk.Frame(
+            parent,
+            bg=THEME["card"],
+            highlightthickness=1,
+            highlightbackground=THEME["border"],
+            padx=12,
+            pady=10,
+        )
+
+        # First row: Riot ID (split at #) or username + placeholder
+        row1 = tk.Frame(card, bg=THEME["card"])
+        row1.pack(fill=tk.X)
+
+        if account.riot_id:
+            name, _, tag = account.riot_id.partition("#")
+            tk.Label(
+                row1,
+                text=name,
+                font=(self.title_font, 13, "bold"),
+                bg=THEME["card"],
+                fg=THEME["text"],
+            ).pack(side=tk.LEFT)
+            if tag:
+                tk.Label(
+                    row1,
+                    text=f"#{tag}",
+                    font=(self.title_font, 10),
+                    bg=THEME["card"],
+                    fg=THEME["muted"],
+                ).pack(side=tk.LEFT, padx=(4, 0), pady=(3, 0))
+        else:
+            tk.Label(
+                row1,
+                text=account.username,
+                font=(self.title_font, 13, "bold"),
+                bg=THEME["card"],
+                fg=THEME["muted"],
+            ).pack(side=tk.LEFT)
+            tk.Label(
+                row1,
+                text="Sign in once to see rank",
+                font=("Segoe UI", 9),
+                bg=THEME["card"],
+                fg=THEME["muted"],
+            ).pack(side=tk.LEFT, padx=(8, 0), pady=(3, 0))
+
+        # Second row: region, level, username on the right
+        row2 = tk.Frame(card, bg=THEME["card"])
+        row2.pack(fill=tk.X)
+
+        region_label = tk.Label(
+            row2,
+            text=account.region or "",
+            font=("Segoe UI", 9),
+            bg=THEME["card"],
+            fg=THEME["text"],
+            relief=tk.FLAT,
+            highlightthickness=1,
+            highlightbackground=THEME["muted"],
+            padx=4,
+            pady=0,
+        )
+        region_label.pack(side=tk.LEFT)
+
+        if account.level > 0:
+            tk.Label(
+                row2,
+                text=f"Level {account.level}",
+                font=("Segoe UI", 9),
+                bg=THEME["card"],
+                fg=THEME["muted"],
+            ).pack(side=tk.LEFT, padx=(6, 0))
+
+        tk.Label(
+            row2,
+            text=account.username,
+            font=("Segoe UI", 9),
+            bg=THEME["card"],
+            fg=THEME["muted"],
+            anchor=tk.E,
+        ).pack(side=tk.RIGHT, fill=tk.X, expand=True)
+
+        return card
+
     def _selected_account(self) -> Optional[Account]:
         """The account selected in the list, if any"""
         if not self._selected_id:
