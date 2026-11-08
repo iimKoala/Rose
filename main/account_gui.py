@@ -170,6 +170,17 @@ class AccountSwitchingGUI:
         # Bind close event
         self.window.protocol("WM_DELETE_WINDOW", self._on_close)
 
+        # Fade-in on first open: start invisible, then 8 steps over ~150 ms
+        self.window.attributes("-alpha", 0)
+
+        def _fade(step: int) -> None:
+            if step >= 8:
+                return
+            self.window.attributes("-alpha", (step + 1) / 8)
+            self.window.after(19, _fade, step + 1)
+
+        self.window.after(0, _fade, 0)
+
     def _create_menu(self) -> None:
         """File menu: import and export account lists"""
         menubar = tk.Menu(self.window)
@@ -477,6 +488,23 @@ class AccountSwitchingGUI:
         )
         card.pack(fill=tk.X, padx=5, pady=4)
         self._cards[account.id] = card
+
+        def _on_card_enter(event):
+            card.configure(border_color=THEME["gold_dark"])
+
+        def _on_card_leave(event):
+            current = self.window.winfo_containing(event.x_root, event.y_root)
+            while current is not None:
+                try:
+                    if current == card:
+                        return
+                    current = current.master
+                except tk.TclError:
+                    break
+            card.configure(border_color=THEME["gold"] if account.id == self._selected_id else THEME["border"])
+
+        card.bind("<Enter>", _on_card_enter)
+        card.bind("<Leave>", _on_card_leave)
 
         tier = (account.tier or "").strip().capitalize()
         if tier not in TIER_COLORS:
