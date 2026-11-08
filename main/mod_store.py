@@ -19,6 +19,267 @@ from utils.core.paths import get_state_dir, get_user_data_dir
 
 log = get_named_logger("mod_store", "mod_store")
 
+CATEGORIES = [
+    ("maps", "Maps"),
+    ("fonts", "Fonts"),
+    ("announcers", "Announcers"),
+    ("ui", "HUD & UI"),
+    ("voiceover", "Voice-over"),
+    ("loading_screen", "Loading screens"),
+    ("vfx", "VFX"),
+    ("sfx", "Sound effects"),
+    ("others", "Other"),
+]
+
+
+class _PickerApi:
+    def __init__(self, store, init):
+        self.store = store
+        self.init = init
+        self.choice = None
+        self.done = threading.Event()
+
+    def get_init(self):
+        return self.init
+
+    def get_skins(self, champion_id):
+        try:
+            return self.store.request_rose(
+                "mod-store-skins", {"championId": int(champion_id)}, timeout=15
+            )
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    def choose(self, choice):
+        self.choice = choice
+        self.done.set()
+
+    def cancel(self):
+        self.done.set()
+
+
+PICKER_HTML = """<!DOCTYPE html>
+<html>
+<head>
+<style>
+body {
+    background: #010a13;
+    color: #f0e6d2;
+    font-family: 'Segoe UI', sans-serif;
+    margin: 0;
+    padding: 20px;
+}
+.container {
+    max-width: 420px;
+    margin: 0 auto;
+}
+h1 {
+    color: #c8aa6e;
+    font-size: 18px;
+    margin: 0 0 4px;
+}
+.author {
+    color: #888;
+    font-size: 13px;
+    margin: 0 0 16px;
+}
+label {
+    display: block;
+    margin: 12px 0 4px;
+    font-size: 14px;
+}
+select {
+    background: #0a1520;
+    color: #f0e6d2;
+    border: 1px solid #333;
+    padding: 6px;
+    width: 100%;
+    box-sizing: border-box;
+    font-family: 'Segoe UI', sans-serif;
+    font-size: 14px;
+}
+.skins-list {
+    margin: 8px 0;
+    max-height: 150px;
+    overflow-y: auto;
+}
+.skin-item {
+    margin: 4px 0;
+}
+.skin-item label {
+    display: inline;
+    margin: 0;
+    font-size: 14px;
+}
+.error {
+    color: #e74c3c;
+    font-size: 13px;
+    margin: 8px 0;
+}
+.buttons {
+    display: flex;
+    gap: 10px;
+    margin-top: 16px;
+}
+button {
+    flex: 1;
+    padding: 8px;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    font-family: 'Segoe UI', sans-serif;
+    font-size: 14px;
+}
+#installBtn {
+    background: #c8aa6e;
+    color: #010a13;
+}
+#cancelBtn {
+    background: #333;
+    color: #f0e6d2;
+}
+.hidden {
+    display: none;
+}
+</style>
+</head>
+<body>
+<div class="container">
+    <h1 id="modName"></h1>
+    <div class="author" id="modAuthor"></div>
+
+    <label>
+        <input type="radio" name="kind" value="champion" id="radioChampion"> Champion skin
+    </label>
+    <label>
+        <input type="radio" name="kind" value="category" id="radioOther"> Other mod
+    </label>
+
+    <div id="championSection">
+        <label for="championSelect">Champion:</label>
+        <select id="championSelect"></select>
+        <div id="skinsList" class="skins-list"></div>
+    </div>
+
+    <div id="categorySection" class="hidden">
+        <label for="categorySelect">Category:</label>
+        <select id="categorySelect"></select>
+    </div>
+
+    <div class="error" id="errorText"></div>
+
+    <div class="buttons">
+        <button id="installBtn">Install</button>
+        <button id="cancelBtn">Cancel</button>
+    </div>
+</div>
+<script>
+let init = null;
+
+async function setup() {
+    init = await pywebview.api.get_init();
+
+    document.getElementById("modName").textContent = init.name;
+    document.getElementById("modAuthor").textContent = "by " + init.author;
+
+    const championSelect = document.getElementById("championSelect");
+    for (const c of init.champions) {
+        const opt = document.createElement("option");
+        opt.value = c.id;
+        opt.textContent = c.name;
+        if (c.id === init.guessChampion) opt.selected = true;
+        championSelect.appendChild(opt);
+    }
+
+    const categorySelect = document.getElementById("categorySelect");
+    for (const cat of init.categories) {
+        const opt = document.createElement("option");
+        opt.value = cat.value;
+        opt.textContent = cat.label;
+        if (cat.value === init.guessCategory) opt.selected = true;
+        categorySelect.appendChild(opt);
+    }
+
+    if (init.guessKind === "champion") {
+        document.getElementById("radioChampion").checked = true;
+        showChampionSection();
+    } else {
+        document.getElementById("radioOther").checked = true;
+        showCategorySection();
+    }
+
+    document.getElementById("radioChampion").addEventListener("change", showChampionSection);
+    document.getElementById("radioOther").addEventListener("change", showCategorySection);
+    championSelect.addEventListener("change", loadSkins);
+
+    loadSkins();
+}
+
+if (window.pywebview && window.pywebview.api && window.pywebview.api.get_init) {
+    setup();
+} else {
+    window.addEventListener("pywebviewready", setup, { once: true });
+}
+
+function showChampionSection() {
+    document.getElementById("championSection").classList.remove("hidden");
+    document.getElementById("categorySection").classList.add("hidden");
+}
+
+function showCategorySection() {
+    document.getElementById("categorySection").classList.remove("hidden");
+    document.getElementById("championSection").classList.add("hidden");
+}
+
+async function loadSkins() {
+    const championSelect = document.getElementById("championSelect");
+    const championId = championSelect.value;
+    const skinsList = document.getElementById("skinsList");
+    skinsList.innerHTML = "";
+
+    const result = await pywebview.api.get_skins(championId);
+    if (!result.success) {
+        const err = document.createElement("div");
+        err.className = "error";
+        err.textContent = result.error;
+        skinsList.appendChild(err);
+        return;
+    }
+
+    for (const skin of result.skins) {
+        const div = document.createElement("div");
+        div.className = "skin-item";
+        div.innerHTML = '<label><input type="checkbox" value="' + skin.id + '">' + skin.name + '</label>';
+        skinsList.appendChild(div);
+    }
+}
+
+document.getElementById("installBtn").addEventListener("click", async () => {
+    const kind = document.getElementById("radioChampion").checked ? "champion" : "category";
+    const errorText = document.getElementById("errorText");
+    errorText.textContent = "";
+
+    if (kind === "champion") {
+        const championId = parseInt(document.getElementById("championSelect").value);
+        const checkedSkins = Array.from(document.querySelectorAll("#skinsList input[type=checkbox]:checked")).map(cb => parseInt(cb.value));
+        if (checkedSkins.length === 0) {
+            errorText.textContent = "Select at least one skin.";
+            return;
+        }
+        await pywebview.api.choose({kind: kind, championId: championId, skinIds: checkedSkins, category: null});
+    } else {
+        const category = document.getElementById("categorySelect").value;
+        await pywebview.api.choose({kind: kind, championId: null, skinIds: [], category: category});
+    }
+});
+
+document.getElementById("cancelBtn").addEventListener("click", () => {
+    pywebview.api.cancel();
+});
+</script>
+</body>
+</html>"""
+
 
 def _redact(uri: str) -> str:
     try:
@@ -58,6 +319,17 @@ class ModStore:
             height=820,
         )
         self.window.events.before_show += self._before_show
+
+    def ask_where(self, init):
+        api = _PickerApi(self, init)
+        window = webview.create_window("Rose - Install mod", html=PICKER_HTML, js_api=api, width=460, height=600, resizable=False)
+        window.events.closed += lambda: api.done.set()
+        api.done.wait()
+        try:
+            window.destroy()
+        except Exception:
+            pass
+        return api.choice
 
     def _before_show(self, window):
         window.native.webview.CoreWebView2InitializationCompleted += self._on_initialization_completed
