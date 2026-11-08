@@ -560,7 +560,7 @@
   }
 
   // Open the account panel
-  function openAccountPanel() {
+  async function openAccountPanel() {
     if (panelOpen) return;
 
     panelOpen = true;
@@ -569,8 +569,8 @@
     const navItem = document.getElementById(NAV_ITEM_ID);
     if (navItem) navItem.setAttribute("active", "true");
 
+    await loadAccounts();
     createPanel();
-    loadAccounts();
   }
 
   // Close the account panel
