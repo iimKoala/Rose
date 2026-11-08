@@ -3,9 +3,11 @@
 """Mod store - opens RuneForge mod store in a WebView2 window."""
 
 import threading
+import uuid
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 
+import requests
 import webview
 
 from utils.core.logging import get_named_logger
@@ -110,6 +112,67 @@ class ModStore:
 
     def _on_new_window_requested(self, sender, args):
         log.info(f"[ModStore] NewWindowRequested on {_redact(self.core.Source)}: Uri={_redact(args.Uri)}")
+
+    def download_signed(self, url: str) -> Path:
+        """Download a signed URL to store_downloads_dir(). Returns the saved Path."""
+        from config import APP_VERSION
+        from pengu.communication.mod_store_handlers import store_downloads_dir
+
+        resp = requests.get(
+            url,
+            stream=True,
+            timeout=60,
+            allow_redirects=True,
+            headers={"User-Agent": f"Rose/{APP_VERSION}"},
+        )
+
+        if resp.status_code == 403:
+            raise RuntimeError("The link has expired. Press Install again.")
+        if resp.status_code in (404, 410):
+            raise RuntimeError("The mod's file is gone.")
+        if resp.status_code == 429:
+            raise RuntimeError("RuneForge is busy.")
+        resp.raise_for_status()
+
+        # Determine file name and suffix
+        content_disp = resp.headers.get("Content-Disposition", "")
+        filename = ""
+        if "filename=" in content_disp:
+            filename = content_disp.split("filename=")[1].split(";")[0].strip().strip('"').strip("'")
+
+        if not filename:
+            filename = urlparse(url).path.split("/")[-1] or ""
+
+        suffix = Path(filename).suffix.lower()
+        first_chunk = b""
+        if suffix not in (".fantome", ".modpkg", ".zip"):
+            first_chunk = next(resp.iter_content(4))
+            if first_chunk[:4] != b"PK\x03\x04":
+                raise RuntimeError("That download is not a mod file")
+            suffix = ".zip"  # PK header or no name → .zip
+            filename = ""
+
+        # Save to store_downloads_dir
+        dest = store_downloads_dir() / f"{uuid.uuid4().hex}{suffix}"
+        written = 0
+        try:
+            with dest.open("wb") as f:
+                if first_chunk:
+                    f.write(first_chunk)
+                    written += len(first_chunk)
+                for chunk in resp.iter_content(chunk_size=8192):
+                    f.write(chunk)
+                    written += len(chunk)
+                    if written > 1_000_000_000:
+                        raise RuntimeError("File too large (over 1 GB)")
+        except BaseException:
+            dest.unlink(missing_ok=True)
+            raise
+        finally:
+            resp.close()
+
+        log.info("[ModStore] Downloaded " + dest.name)
+        return dest
 
     def run(self):
         webview.start(
