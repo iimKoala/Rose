@@ -115,6 +115,13 @@ class AccountSwitchingGUI:
 
         # Create UI
         self._create_menu()
+        self.sidebar = tk.Frame(self.window, bg=THEME["panel"], width=220)
+        self.sidebar.pack(side=tk.LEFT, fill=tk.Y)
+        self.sidebar.pack_propagate(False)
+        self.main_area = ttk.Frame(self.window)
+        self.main_area.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        self.accounts_view = ttk.Frame(self.main_area)
+        self.accounts_view.pack(fill=tk.BOTH, expand=True)
         self._create_header()
         self._create_search_bar()
         self._create_account_list()
@@ -195,7 +202,7 @@ class AccountSwitchingGUI:
 
     def _create_header(self) -> None:
         """Create the header section"""
-        header_frame = ttk.Frame(self.window)
+        header_frame = ttk.Frame(self.accounts_view)
         header_frame.pack(fill=tk.X, padx=10, pady=(10, 5))
 
         # Title
@@ -216,7 +223,7 @@ class AccountSwitchingGUI:
 
     def _create_search_bar(self) -> None:
         """Create search box and region dropdown above the account list"""
-        search_frame = ttk.Frame(self.window)
+        search_frame = ttk.Frame(self.accounts_view)
         search_frame.pack(fill=tk.X, padx=10, pady=(0, 5))
 
         ttk.Label(search_frame, text="Search:").pack(side=tk.LEFT, padx=(0, 5))
@@ -235,7 +242,7 @@ class AccountSwitchingGUI:
 
     def _create_account_list(self) -> None:
         """Create the account list section with a tier sidebar"""
-        list_frame = ttk.Frame(self.window)
+        list_frame = ttk.Frame(self.accounts_view)
         list_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=5)
 
         # Main container with sidebar + account list
@@ -305,7 +312,7 @@ class AccountSwitchingGUI:
 
     def _create_buttons(self) -> None:
         """Create the action buttons"""
-        button_frame = ttk.Frame(self.window)
+        button_frame = ttk.Frame(self.accounts_view)
         button_frame.pack(fill=tk.X, padx=10, pady=5)
 
         # Button container
@@ -362,8 +369,8 @@ class AccountSwitchingGUI:
 
     def _create_status_bar(self) -> None:
         """Create the status bar"""
-        status_frame = ttk.Frame(self.window)
-        status_frame.pack(fill=tk.X, padx=10, pady=(0, 10))
+        status_frame = ttk.Frame(self.main_area)
+        status_frame.pack(side=tk.BOTTOM, fill=tk.X, padx=10, pady=(0, 10))
 
         # Status label
         self.status_label = ttk.Label(
