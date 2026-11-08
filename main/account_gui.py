@@ -118,6 +118,24 @@ class AccountSwitchingGUI:
         self.sidebar = tk.Frame(self.window, bg=THEME["panel"], width=220)
         self.sidebar.pack(side=tk.LEFT, fill=tk.Y)
         self.sidebar.pack_propagate(False)
+
+        # Add Account button in sidebar
+        add_btn = ttk.Button(
+            self.sidebar,
+            text="+  ADD ACCOUNT",
+            style='Gold.TButton',
+            command=self._on_add_account,
+        )
+        add_btn.pack(fill=tk.X, padx=12, pady=(16, 12))
+
+        # Rank distribution label
+        ttk.Label(
+            self.sidebar,
+            text="RANK DISTRIBUTION",
+            style='Kicker.TLabel',
+            background=THEME["panel"],
+        ).pack(fill=tk.X, padx=12)
+
         self.main_area = ttk.Frame(self.window)
         self.main_area.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         self.accounts_view = ttk.Frame(self.main_area)
@@ -249,9 +267,8 @@ class AccountSwitchingGUI:
         main_container = ttk.Frame(list_frame)
         main_container.pack(fill=tk.BOTH, expand=True)
 
-        # Sidebar for tier counts
-        self.tier_sidebar = ttk.Frame(main_container)
-        self.tier_sidebar.pack(side=tk.LEFT, fill=tk.Y, padx=(0, 5))
+        self.tier_sidebar = tk.Frame(self.sidebar, bg=THEME["panel"])
+        self.tier_sidebar.pack(fill=tk.BOTH, expand=True, padx=12, pady=(8, 12))
 
         # Account list with scrollbar
         list_container = ttk.Frame(main_container)
