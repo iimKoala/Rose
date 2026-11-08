@@ -67,7 +67,7 @@ a backup lands in Documents\Rose backup; the desktop shortcut starts Rose (with 
 
 ## Phase 7: Mod store (plan)
 
-> **Decided Nov 8: plan B** (native store on RuneForge's API). The detailed plan is in
+> **Decided Nov 8: plan A** (RuneForge's own pages inside Rose). The detailed plan is in
 > `docs/phase7-mod-store-plan.md`; the options below are kept for reference.
 
 Goal: a store inside Rose for RuneForge mods with RuneForge's filters, each mod's description, one-click
