@@ -136,6 +136,23 @@ class AccountSwitchingGUI:
             background=THEME["panel"],
         ).pack(fill=tk.X, padx=12)
 
+        # Flat export/import buttons at the bottom of the sidebar (side=BOTTOM: packed first sits lowest)
+        for text, command, pady in (("⇩  Export", self._on_export, (0, 12)), ("⇧  Import", self._on_import, (0, 2))):
+            tk.Button(
+                self.sidebar,
+                text=text,
+                bg=THEME["panel"],
+                fg=THEME["text"],
+                activebackground=THEME["border"],
+                activeforeground=THEME["text"],
+                relief=tk.FLAT,
+                bd=0,
+                anchor=tk.W,
+                padx=8,
+                cursor="hand2",
+                command=command,
+            ).pack(side=tk.BOTTOM, fill=tk.X, padx=12, pady=pady)
+
         self.main_area = ttk.Frame(self.window)
         self.main_area.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         self.accounts_view = ttk.Frame(self.main_area)
