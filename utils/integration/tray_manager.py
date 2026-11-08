@@ -203,13 +203,23 @@ class TrayManager:
         except Exception as e:
             log.error(f"Failed to open mods folder: {e}")
             
+    def _on_account_switcher(self, icon, item):
+        """Open the account switching GUI."""
+        log.info("Account Switcher requested from system tray")
+        try:
+            from main.account_gui import open_account_switcher_thread
+
+            open_account_switcher_thread()
+        except Exception as e:
+            log.error(f"Failed to open account switcher: {e}")
+
     def _on_restart(self, icon, item):
         """Handle restart menu item click"""
         log.info("Restart requested from system tray")
         try:
             # Set stop event immediately to signal shutdown
             self._stop_event.set()
-            
+
             # Call the restart callback
             if self.restart_callback:
                 self.restart_callback()
@@ -231,12 +241,13 @@ class TrayManager:
         return pystray.Menu(
             pystray.MenuItem(f"Rose v{APP_VERSION}", None, enabled=False),
             pystray.Menu.SEPARATOR,
+            pystray.MenuItem("Account Switcher", self._on_account_switcher),
+            pystray.Menu.SEPARATOR,
             pystray.MenuItem("Open Mods Folder", self._on_open_mods),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Restart", self._on_restart),
             pystray.MenuItem("Quit", self._on_quit),
         )
-    
     def _run_tray(self):
         """Run the tray icon in a separate thread"""
         try:
@@ -244,7 +255,7 @@ class TrayManager:
             self._base_icon_image = self._get_icon_image()
             icon_image = self._base_icon_image
             menu = self._create_menu()
-            
+
             self.icon = pystray.Icon(
                 "Rose",
                 icon_image,
@@ -252,13 +263,12 @@ class TrayManager:
                 menu,
                 default_action=self._on_icon_click
             )
-            
             log.info("System tray icon started")
             # Use run_detached to prevent blocking the main thread
             self.icon.run_detached()
         except Exception as e:
             log.error(f"Failed to start system tray: {e}")
-    
+        
     def start(self):
         """Start the system tray icon"""
         if self.tray_thread and self.tray_thread.is_alive():
@@ -280,30 +290,28 @@ class TrayManager:
                 log.info("System tray icon stopped")
             except Exception as e:
                 log.error(f"Failed to stop system tray icon: {e}")
-        
+
         if self.tray_thread and self.tray_thread.is_alive():
             self.tray_thread.join(timeout=TRAY_THREAD_JOIN_TIMEOUT_S)
-    
+
     def is_running(self) -> bool:
         """Check if the tray icon is running"""
         return self.icon is not None and self.tray_thread is not None and self.tray_thread.is_alive()
-    
+
     def wait_for_quit(self, timeout: Optional[float] = None) -> bool:
         """
         Wait for quit signal from tray
-        
         Args:
             timeout: Maximum time to wait in seconds
-            
+
         Returns:
             True if quit was requested, False if timeout
         """
         return self._stop_event.wait(timeout)
-    
+
     def set_status(self, status: str):
         """
         Update the tray icon to show the specified status
-        
         Args:
             status: "locked" or "unlocked"
         """
@@ -311,14 +319,14 @@ class TrayManager:
         max_wait = TRAY_READY_MAX_WAIT_S
         wait_interval = TRAY_READY_CHECK_INTERVAL_S
         elapsed = 0.0
-        
+
         while (not self.icon or not self._base_icon_image) and elapsed < max_wait:
             threading.Event().wait(wait_interval)
             elapsed += wait_interval
-        
+
         if not self.icon or not self._base_icon_image:
             return
-        
+
         try:
             if status == "locked":
                 # Show locked icon
@@ -334,11 +342,11 @@ class TrayManager:
                 log.warning(f"Unknown status: {status}")
         except Exception as e:
             log.error(f"Failed to update tray icon: {e}")
-    
+
     def set_downloading(self, is_downloading: bool):
         """
         Update the tray icon to show downloading status (legacy method for compatibility)
-        
+
         Args:
             is_downloading: True to show locked icon, False to show golden unlocked icon
         """
@@ -346,3 +354,4 @@ class TrayManager:
             self.set_status("locked")
         else:
             self.set_status("unlocked")
+

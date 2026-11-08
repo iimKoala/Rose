@@ -28,6 +28,7 @@ from utils.core.issue_reporter import clear_issues, read_issues_tail, remove_iss
 from utils.core.junction import is_junction, safe_remove_entry, link_or_extract
 from utils.core.utilities import get_base_skin_id_for_chroma
 from ui.handlers.randomization_handler import cancel_random_mode_for_selection
+from .account_handlers import AccountHandlersMixin
 from utils.system.admin_utils import (
     is_admin,
     is_registered_for_autostart,
@@ -121,7 +122,7 @@ def _choose_mod_file() -> Optional[Path]:
                 pass
 
 
-class MessageHandler:
+class MessageHandler(AccountHandlersMixin):
     """Handles routing and processing of WebSocket messages"""
     
     def __init__(
@@ -334,10 +335,13 @@ class MessageHandler:
             self._handle_party_remove_peer(payload)
         elif payload_type == "party-get-state":
             self._handle_party_get_state(payload)
+        # Account switching messages: routed in account_handlers.py
+        elif self._route_account_message(payload_type, payload):
+            pass
         elif payload.get("skin"):
             # Handle skin detection message
             self._handle_skin_detection(payload)
-    
+
     def _handle_chroma_log(self, payload: dict) -> None:
         """Forward structured plugin logs at their requested severity."""
         source = str(payload.get("source") or "UnknownPlugin")[:64]
@@ -3540,3 +3544,4 @@ class MessageHandler:
 
         except Exception as e:
             log.error(f"[PARTY] Error getting party state: {e}")
+
