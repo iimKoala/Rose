@@ -438,10 +438,82 @@ class AccountSwitchingGUI:
         tier = self._TIER_ORDER.get((account.tier or "").strip().capitalize(), self._TIER_ORDER["Unranked"])
         return tier, self._DIVISION_ORDER.get(account.division or "", 4), -(account.lp or 0)
 
+    def _create_account_card(self, account: Account) -> None:
+        """Add one card to the account list"""
+        card = ctk.CTkFrame(
+            self.account_list,
+            fg_color=THEME["card"],
+            corner_radius=8,
+            border_width=1,
+            border_color=THEME["border"],
+        )
+        card.pack(fill=tk.X, padx=5, pady=3)
+        self._cards[account.id] = card
+
+        tier = (account.tier or "").strip().capitalize()
+        if tier not in TIER_COLORS:
+            tier = "Unranked"
+        tier_colour = TIER_COLORS[tier]
+
+        diamond_canvas = tk.Canvas(card, width=12, height=12, bg=THEME["card"], highlightthickness=0)
+        diamond_canvas.pack(side=tk.LEFT, padx=(8, 6), pady=6)
+        diamond_canvas.create_polygon(6, 0, 12, 6, 6, 12, 0, 6, fill=tier_colour)
+
+        info_frame = ctk.CTkFrame(card, fg_color="transparent")
+        info_frame.pack(side=tk.LEFT, fill=tk.X, expand=True, pady=6, padx=(0, 8))
+
+        name_text = account_label(account)
+        if account.region:
+            name_text += f" ({account.region})"
+        ctk.CTkLabel(
+            info_frame,
+            text=name_text,
+            font=ctk.CTkFont(weight="bold"),
+            text_color=THEME["text"],
+            anchor="w",
+        ).pack(fill=tk.X)
+
+        if not account.riot_id:
+            rank_text = "- sign in once to fill in Riot ID and rank"
+        elif account.tier:
+            rank_text = f"{account.tier} {account.division} {account.lp} LP".replace("  ", " ")
+        else:
+            rank_text = "Unranked"
+        ctk.CTkLabel(
+            info_frame,
+            text=rank_text,
+            text_color=THEME["text"],
+            anchor="w",
+        ).pack(fill=tk.X)
+
+        muted_parts = []
+        if account.level > 0:
+            muted_parts.append(f"Lvl {account.level}")
+        if account.note:
+            muted_parts.append(f"[{account.note}]")
+        if muted_parts:
+            ctk.CTkLabel(
+                info_frame,
+                text=" ".join(muted_parts),
+                text_color=THEME["muted"],
+                anchor="w",
+            ).pack(fill=tk.X)
+
+        if account.is_active:
+            ctk.CTkLabel(
+                card,
+                text="ACTIVE",
+                text_color=THEME["gold"],
+                fg_color=THEME["panel"],
+                corner_radius=4,
+                font=ctk.CTkFont(weight="bold", size=10),
+            ).pack(side=tk.RIGHT, padx=(0, 8), pady=6)
+
     def _load_accounts(self) -> None:
         """Load and display accounts, filtered and sorted"""
         for child in self.account_list.winfo_children():
             child.destroy()
+        self._cards = {}
         all_accounts = self.account_manager.get_all_accounts()
         accounts = all_accounts
 
@@ -469,14 +541,7 @@ class AccountSwitchingGUI:
         # Rows map to this list
         self._shown_accounts = accounts
         for account in accounts:
-            label = ctk.CTkLabel(
-                self.account_list,
-                text=self._format_account_display(account),
-                anchor="w",
-                font=('Helvetica', 10),
-                fg_color="transparent",
-            )
-            label.pack(fill=tk.X, padx=5, pady=2)
+            self._create_account_card(account)
 
         # Update account count (all saved accounts, not just the ones the filter shows)
         count = len(all_accounts)
