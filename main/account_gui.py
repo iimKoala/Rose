@@ -62,6 +62,7 @@ class AccountSwitchingGUI:
         self.window: Optional[tk.Toplevel] = None
         self._lock = threading.Lock()
         self._shown_accounts: list[Account] = []  # accounts in list order, after search/filter/sort
+        self._selected_id: Optional[str] = None
 
         # Create the window
         self._create_window()
@@ -315,30 +316,11 @@ class AccountSwitchingGUI:
         list_container = ttk.Frame(main_container)
         list_container.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
-        # Account list
-        self.account_listbox = tk.Listbox(
+        self.account_list = ctk.CTkScrollableFrame(
             list_container,
-            font=('Helvetica', 10),
-            selectmode=tk.SINGLE,
-            relief=tk.FLAT,
-            bg='#ffffff',
-            fg='#333333',
-            selectbackground='#4a90d9',
-            selectforeground='#ffffff',
-            borderwidth=1,
-            highlightthickness=1,
-            highlightbackground='#cccccc'
+            fg_color="transparent",
         )
-        self.account_listbox.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-
-        # Scrollbar
-        scrollbar = ttk.Scrollbar(list_container, orient=tk.VERTICAL, command=self.account_listbox.yview)
-        scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
-        self.account_listbox.config(yscrollcommand=scrollbar.set)
-
-        # Bind selection event
-        self.account_listbox.bind('<<ListboxSelect>>', self._on_account_select)
-        self.account_listbox.bind('<Double-Button-1>', self._on_account_double_click)
+        self.account_list.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
         # Initial sidebar
         self._update_tier_sidebar()
@@ -458,7 +440,8 @@ class AccountSwitchingGUI:
 
     def _load_accounts(self) -> None:
         """Load and display accounts, filtered and sorted"""
-        self.account_listbox.delete(0, tk.END)
+        for child in self.account_list.winfo_children():
+            child.destroy()
         all_accounts = self.account_manager.get_all_accounts()
         accounts = all_accounts
 
@@ -483,10 +466,17 @@ class AccountSwitchingGUI:
         # Sort by rank, highest first
         accounts = sorted(accounts, key=self._rank_key)
 
-        # Rows map to this list, so a click picks the account it shows
+        # Rows map to this list
         self._shown_accounts = accounts
         for account in accounts:
-            self.account_listbox.insert(tk.END, self._format_account_display(account))
+            label = ctk.CTkLabel(
+                self.account_list,
+                text=self._format_account_display(account),
+                anchor="w",
+                font=('Helvetica', 10),
+                fg_color="transparent",
+            )
+            label.pack(fill=tk.X, padx=5, pady=2)
 
         # Update account count (all saved accounts, not just the ones the filter shows)
         count = len(all_accounts)
@@ -537,14 +527,13 @@ class AccountSwitchingGUI:
 
     def _selected_account(self) -> Optional[Account]:
         """The account selected in the list, if any"""
-        selection = self.account_listbox.curselection()
-        if not selection:
-            return None
-        idx = selection[0]
-        return self._shown_accounts[idx] if idx < len(self._shown_accounts) else None
+        for account in self._shown_accounts:
+            if account.id == self._selected_id:
+                return account
+        return None
 
     def _on_account_select(self, event=None) -> None:
-        """Handle account selection"""
+        """Enable the buttons for the selected account (self._selected_id), or disable them if none is shown"""
         account = self._selected_account()
         state = tk.NORMAL if account else tk.DISABLED
         self.switch_btn.config(state=state)
