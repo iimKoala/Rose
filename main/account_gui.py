@@ -712,36 +712,51 @@ class AccountSwitchingGUI:
 
     def _open_account_form(self, account: Optional[Account] = None) -> None:
         """Add (account=None) or edit an account: login username, password, region, note"""
+        from main.account_import import REGIONS
+
         editing = account is not None
-        dialog = tk.Toplevel(self.window)
+        dialog = ctk.CTkToplevel(self.window, fg_color=THEME["bg"])
         dialog.title("Edit Account" if editing else "Add Account")
         dialog.resizable(False, False)
         dialog.transient(self.window)
-        dialog.grab_set()
+        dialog.after(150, dialog.grab_set)  # a CTkToplevel can only grab once it's visible
 
-        def labeled_entry(label: str, value: str = "", **kwargs) -> ttk.Entry:
-            ttk.Label(dialog, text=label, font=('Helvetica', 10)).pack(pady=(8, 2), padx=20, anchor=tk.W)
-            entry = ttk.Entry(dialog, width=40, **kwargs)
+        # CTk widths and font sizes are pixels (not characters / points)
+        field_style = dict(width=300, height=32, fg_color=THEME["panel"], border_color=THEME["border"],
+                           text_color=THEME["text"])
+
+        def field_label(text: str) -> None:
+            ctk.CTkLabel(dialog, text=text, text_color=THEME["text"], font=ctk.CTkFont(size=13),
+                         height=20).pack(pady=(10, 2), padx=20, anchor=tk.W)
+
+        def labeled_entry(label: str, value: str = "", **kwargs) -> ctk.CTkEntry:
+            field_label(label)
+            entry = ctk.CTkEntry(dialog, **field_style, **kwargs)
             entry.pack(padx=20)
             entry.insert(0, value)
             return entry
 
         username_entry = labeled_entry("Riot login username:", account.username if editing else "")
         password_entry = labeled_entry("Password (leave blank to keep):" if editing else "Password:", show="*")
-        region_entry = labeled_entry("Region:", account.region if editing else "NA")
+        field_label("Region:")
+        region_combo = ctk.CTkComboBox(dialog, values=sorted(REGIONS), **field_style, button_color=THEME["border"],
+                                       button_hover_color=THEME["gold_dark"], dropdown_fg_color=THEME["panel"],
+                                       dropdown_text_color=THEME["text"], dropdown_hover_color=THEME["border"])
+        region_combo.pack(padx=20)
+        region_combo.set(account.region if editing else "NA")
         note_entry = labeled_entry("Note (optional):", account.note if editing else "")
-        ttk.Label(
+        ctk.CTkLabel(
             dialog,
             text="Riot ID, rank and level fill in automatically\nthe first time you sign in with this account.",
-            font=('Helvetica', 9),
-            foreground='#666666',
-        ).pack(pady=(10, 0), padx=20)
+            text_color=THEME["muted"],
+            font=ctk.CTkFont(size=12),
+        ).pack(pady=(12, 0), padx=20)
         username_entry.focus_set()
 
         def on_save():
             username = username_entry.get().strip()
             password = password_entry.get()
-            region = region_entry.get().strip() or "NA"
+            region = region_combo.get().strip() or "NA"
             note = note_entry.get().strip()
 
             if not username:
@@ -768,10 +783,10 @@ class AccountSwitchingGUI:
             self.status_label.configure(text=f"Account {'updated' if editing else 'added'}: {account_label(saved)}")
 
         # Buttons
-        btn_frame = ttk.Frame(dialog)
+        btn_frame = ctk.CTkFrame(dialog, fg_color="transparent")
         btn_frame.pack(fill=tk.X, padx=20, pady=12)
-        ttk.Button(btn_frame, text="Save" if editing else "Add", command=on_save).pack(side=tk.LEFT, expand=True, padx=(0, 5))
-        ttk.Button(btn_frame, text="Cancel", command=dialog.destroy).pack(side=tk.LEFT, expand=True, padx=(5, 0))
+        ctk.CTkButton(btn_frame, text="Save" if editing else "Add", fg_color=THEME["gold"], text_color=THEME["bg"], hover_color=THEME["gold_dark"], command=on_save).pack(side=tk.LEFT, expand=True, padx=(0, 5))
+        ctk.CTkButton(btn_frame, text="Cancel", fg_color=THEME["panel"], hover_color=THEME["border"], command=dialog.destroy).pack(side=tk.LEFT, expand=True, padx=(5, 0))
 
         dialog.bind('<Return>', lambda event: on_save())
         dialog.bind('<Escape>', lambda event: dialog.destroy())
