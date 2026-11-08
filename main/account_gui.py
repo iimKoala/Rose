@@ -59,7 +59,6 @@ class AccountSwitchingGUI:
         self.window: Optional[tk.Toplevel] = None
         self._lock = threading.Lock()
         self._shown_accounts: list[Account] = []  # accounts in list order, after search/filter/sort
-        self._selected_id = None  # id of the currently selected account
 
         # Create the window
         self._create_window()
@@ -519,116 +518,16 @@ class AccountSwitchingGUI:
 
         return " ".join(parts)
 
-    def _create_account_card(self, parent, account):
-        """Create a card frame for an account."""
-        card = tk.Frame(
-            parent,
-            bg=THEME["card"],
-            highlightthickness=1,
-            highlightbackground=THEME["border"],
-            padx=12,
-            pady=10,
-        )
-
-        # First row: Riot ID (split at #) or username + placeholder
-        row1 = tk.Frame(card, bg=THEME["card"])
-        row1.pack(fill=tk.X)
-
-        if account.riot_id:
-            name, _, tag = account.riot_id.partition("#")
-            tk.Label(
-                row1,
-                text=name,
-                font=(self.title_font, 13, "bold"),
-                bg=THEME["card"],
-                fg=THEME["text"],
-            ).pack(side=tk.LEFT)
-            if tag:
-                tk.Label(
-                    row1,
-                    text=f"#{tag}",
-                    font=(self.title_font, 10),
-                    bg=THEME["card"],
-                    fg=THEME["muted"],
-                ).pack(side=tk.LEFT, padx=(4, 0), pady=(3, 0))
-        else:
-            tk.Label(
-                row1,
-                text=account.username,
-                font=(self.title_font, 13, "bold"),
-                bg=THEME["card"],
-                fg=THEME["muted"],
-            ).pack(side=tk.LEFT)
-            tk.Label(
-                row1,
-                text="Sign in once to see rank",
-                font=("Segoe UI", 9),
-                bg=THEME["card"],
-                fg=THEME["muted"],
-            ).pack(side=tk.LEFT, padx=(8, 0), pady=(3, 0))
-
-        # Second row: region, level, username on the right
-        row2 = tk.Frame(card, bg=THEME["card"])
-        row2.pack(fill=tk.X)
-
-        region_label = tk.Label(
-            row2,
-            text=account.region or "",
-            font=("Segoe UI", 9),
-            bg=THEME["card"],
-            fg=THEME["text"],
-            relief=tk.FLAT,
-            highlightthickness=1,
-            highlightbackground=THEME["muted"],
-            padx=4,
-            pady=0,
-        )
-        region_label.pack(side=tk.LEFT)
-
-        if account.level > 0:
-            tk.Label(
-                row2,
-                text=f"Level {account.level}",
-                font=("Segoe UI", 9),
-                bg=THEME["card"],
-                fg=THEME["muted"],
-            ).pack(side=tk.LEFT, padx=(6, 0))
-
-        tk.Label(
-            row2,
-            text=account.username,
-            font=("Segoe UI", 9),
-            bg=THEME["card"],
-            fg=THEME["muted"],
-            anchor=tk.E,
-        ).pack(side=tk.RIGHT, fill=tk.X, expand=True)
-
-        return card
-
     def _selected_account(self) -> Optional[Account]:
         """The account selected in the list, if any"""
-        if not self._selected_id:
+        selection = self.account_listbox.curselection()
+        if not selection:
             return None
-        for acc in self._shown_accounts:
-            if acc.id == self._selected_id:
-                return acc
-        return None
-
-    def _select(self, account: Account) -> None:
-        """Programmatically select an account"""
-        self._selected_id = account.id
-        self._on_account_select()
+        idx = selection[0]
+        return self._shown_accounts[idx] if idx < len(self._shown_accounts) else None
 
     def _on_account_select(self, event=None) -> None:
         """Handle account selection"""
-        if event is not None:
-            selection = self.account_listbox.curselection()
-            if selection:
-                idx = selection[0]
-                self._selected_id = self._shown_accounts[idx].id if idx < len(self._shown_accounts) else None
-            else:
-                self._selected_id = None
-
         account = self._selected_account()
         state = tk.NORMAL if account else tk.DISABLED
         self.switch_btn.config(state=state)
