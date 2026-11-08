@@ -395,7 +395,7 @@
         deleteBtn.title = "Remove account";
         deleteBtn.addEventListener("click", (e) => {
           e.stopPropagation();
-          removeAccount(acc);
+          removeAccount(acc, item);
         });
 
         item.appendChild(avatar);
@@ -478,7 +478,7 @@
   }
 
   // Remove an account
-  async function removeAccount(account) {
+  async function removeAccount(account, item) {
     if (!confirm("Remove " + (account.riotId || "this account") + "?")) return;
 
     try {
@@ -487,7 +487,13 @@
       if (response.success) {
         log("info", "Removed account: " + (account.riotId || account.id));
 
-        loadAccounts();
+        if (item) {
+          item.style.overflow = "hidden";
+          const animation = item.animate([{ opacity: 1, height: item.offsetHeight + "px" }, { opacity: 0, height: "0px", paddingTop: "0px", paddingBottom: "0px", marginBottom: "0px" }], { duration: 180, easing: "ease-in" });
+          await animation.finished;
+        }
+
+        await loadAccounts();
         const flyoutContent = document.querySelector("#" + FLYOUT_ID + " .lc-flyout-content");
         if (flyoutContent) renderContent(flyoutContent);
       } else {
