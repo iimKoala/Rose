@@ -16,6 +16,7 @@
   let accounts = [];
   let activeAccountId = null;
   let panelOpen = false;
+  let panelElement = null;
   let currentView = "list"; // "list" or "login"
 
   /**
@@ -268,6 +269,7 @@
     flyoutFrame.appendChild(flyoutContent);
     panel.appendChild(flyoutFrame);
     document.body.appendChild(panel);
+    panelElement = panel;
   }
 
   // Render the account switching UI
@@ -583,8 +585,14 @@
     const navItem = document.getElementById(NAV_ITEM_ID);
     if (navItem) navItem.removeAttribute("active");
 
-    const existing = document.getElementById(PANEL_ID);
-    if (existing) existing.remove();
+    if (panelElement) {
+      panelElement.classList.add("closing");
+      const ref = panelElement;
+      panelElement = null;
+      setTimeout(() => {
+        ref.remove();
+      }, 140);
+    }
   }
 
   // Handle incoming bridge messages
