@@ -2,16 +2,19 @@
 # -*- coding: utf-8 -*-
 """Mod store - opens RuneForge mod store in a WebView2 window."""
 
+import json
 import threading
+import time
 import uuid
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 
 import requests
 import webview
+import websocket
 
 from utils.core.logging import get_named_logger
-from utils.core.paths import get_user_data_dir
+from utils.core.paths import get_state_dir, get_user_data_dir
 
 
 log = get_named_logger("mod_store", "mod_store")
@@ -207,6 +210,44 @@ class ModStore:
 
         log.info("[ModStore] Downloaded " + dest.name)
         return dest
+
+    def request_rose(self, type: str, data: dict, timeout: float = 120) -> dict:
+        """Send a request to Rose's bridge and return the response dict."""
+        port_file = get_state_dir() / "bridge_port.txt"
+        try:
+            port = int(port_file.read_text().strip())
+        except (FileNotFoundError, ValueError):
+            raise RuntimeError("Start Rose first")
+
+        request_id = uuid.uuid4().hex
+        message = {**data, "type": type, "requestId": request_id}
+        expected_type = type + "-response"
+
+        try:
+            ws = websocket.create_connection(f"ws://127.0.0.1:{port}", timeout=timeout)
+        except (ConnectionRefusedError, OSError) as e:
+            raise RuntimeError("Start Rose first") from e
+        try:
+            ws.send(json.dumps(message))
+            deadline = time.monotonic() + timeout
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError(f"Request {type} timed out after {timeout}s")
+                try:
+                    raw = ws.recv()
+                except websocket.WebSocketTimeoutException:
+                    raise TimeoutError(f"Request {type} timed out after {timeout}s")
+                try:
+                    msg = json.loads(raw)
+                except (json.JSONDecodeError, TypeError):
+                    continue
+                if not isinstance(msg, dict):
+                    continue
+                if msg.get("requestId") == request_id and msg.get("type") == expected_type:
+                    return msg
+        finally:
+            ws.close()
 
     def run(self):
         webview.start(
