@@ -116,6 +116,7 @@ class ModStorageService:
     # Beside a stored archive, under its name
     IMAGE_SIDECAR_SUFFIXES = (".png", ".webp")
     DESCRIPTION_SIDECAR_SUFFIX = ".txt"
+    ORIGIN_SIDECAR_SUFFIX = ".origin.json"
     MAX_MOD_IMAGE_BYTES = 5 * 1024 * 1024
     TARGET_METADATA = "rose_mod_targets.json"
     LEGACY_TARGET_METADATA = "rose_wad_targets.json"
@@ -300,8 +301,24 @@ class ModStorageService:
             return []
         return [
             stored.with_suffix(suffix)
-            for suffix in (*cls.IMAGE_SIDECAR_SUFFIXES, cls.DESCRIPTION_SIDECAR_SUFFIX)
+            for suffix in (*cls.IMAGE_SIDECAR_SUFFIXES, cls.DESCRIPTION_SIDECAR_SUFFIX, cls.ORIGIN_SIDECAR_SUFFIX)
         ]
+
+    @classmethod
+    def read_origin(cls, stored: Path) -> Optional[dict]:
+        """Return the origin dict from the sidecar beside *stored*, or None."""
+        origin_path = stored.with_suffix(cls.ORIGIN_SIDECAR_SUFFIX)
+        if not origin_path.exists():
+            return None
+        try:
+            return json.loads(origin_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+
+    def write_origin(self, stored: Path, origin: dict) -> None:
+        """Write *origin* as JSON (utf-8, indent 2) beside *stored*."""
+        origin_path = stored.with_suffix(self.ORIGIN_SIDECAR_SUFFIX)
+        origin_path.write_text(json.dumps(origin, ensure_ascii=False, indent=2), encoding="utf-8")
 
     @classmethod
     def _remove_stored_mod(cls, stored: Path) -> None:
