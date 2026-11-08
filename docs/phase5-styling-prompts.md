@@ -1,5 +1,9 @@
 # ROSE-AccountSwitcher: Phase 5 prompts (styling)
 
+> **Replaced on Nov 8:** steps 39–45 below were built (theme, sidebar, header). From there, Phase 5 follows
+> the CustomTkinter plan in the "ROSE-AccountSwitcher Build Prompts" doc (Phase 5A prompts 39–47 and
+> Phase 5B prompts 48–56). Steps 46–58 below were not used.
+
 Phase 5 restyles Rose's account window (main/account_gui.py) to look like the inspiration recording in
 `C:\Program Files\Rose\_internal\docs\demo.gif`: a dark League-client theme, a rank sidebar, account cards
 with rank crests and LP bars, and a step-by-step login screen. Nothing in it changes how accounts are saved
