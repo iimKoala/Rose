@@ -320,12 +320,17 @@ class AccountSwitchingGUI:
 
         for tier in tier_order:
             count = counts.get(tier, 0)
-            label = ttk.Label(
-                self.tier_sidebar,
-                text=f"{tier} ({count})",
-                font=('Helvetica', 9),
-            )
-            label.pack(pady=(1, 0), padx=5, anchor=tk.W)
+            row = tk.Frame(self.tier_sidebar, bg=THEME["panel"])
+            row.pack(fill=tk.X, padx=12, pady=2)
+            canvas = tk.Canvas(row, width=12, height=12, bg=THEME["panel"], highlightthickness=0)
+            canvas.pack(side=tk.LEFT)
+            canvas.create_polygon(6, 0, 12, 6, 6, 12, 0, 6, fill=TIER_COLORS[tier])
+            # tk.Label, not ttk: it takes the sidebar colour instead of the page background
+            tk.Label(row, text=tier, font=('Segoe UI', 9), bg=THEME["panel"], fg=THEME["text"],
+                     anchor=tk.W).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(6, 0))
+            count_label = tk.Label(row, text=str(count), font=('Segoe UI', 9), bg=THEME["panel"],
+                                   fg=THEME["gold"] if count else THEME["muted"])
+            count_label.pack(side=tk.RIGHT)
 
     def _create_buttons(self) -> None:
         """Create the action buttons"""
