@@ -411,6 +411,11 @@
       container.appendChild(listContainer);
     }
 
+    // Status area for switch/remove feedback
+    const statusArea = document.createElement("div");
+    statusArea.id = "account-status-area";
+    container.appendChild(statusArea);
+
     // Action buttons
     const actions = document.createElement("div");
     actions.className = "account-actions";

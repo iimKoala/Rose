@@ -1,5 +1,10 @@
 /* ROSE AccountSwitcher Styles */
 
+@keyframes roseFadeIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to   { opacity: 1; transform: none; }
+}
+
 @keyframes roseFlyoutIn {
   from { opacity: 0; transform: translateY(-8px) scale(0.98); }
   to   { opacity: 1; transform: none; }
@@ -381,6 +386,7 @@
   border-radius: 4px;
   font-size: 12px;
   margin-bottom: 12px;
+  animation: roseFadeIn 160ms ease-out;
 }
 
 .status-success {
