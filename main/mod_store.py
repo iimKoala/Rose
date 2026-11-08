@@ -111,10 +111,38 @@ class ModStore:
             log.info(f"[ModStore] Install link refused: {_redact(uri)}")
 
     def start_install(self, info):
-        log.info(f"[ModStore] start_install: name={info['name']}, slug={info['slug']}")
+        log.info(f"[ModStore] start_install: name={info.get('name', '')}, slug={info.get('slug', '')}")
 
     def _on_download_starting(self, sender, args):
-        log.info(f"[ModStore] DownloadStarting on {_redact(self.core.Source)}: Uri={_redact(args.DownloadOperation.Uri)}, ResultFilePath={Path(args.ResultFilePath).name}")
+        p = urlparse(self.core.Source)
+        is_runeforge = p.scheme == "https" and p.hostname and (p.hostname == "runeforge.dev" or p.hostname.endswith(".runeforge.dev"))
+        if not is_runeforge:
+            log.info(f"[ModStore] DownloadStarting on {_redact(self.core.Source)}: Uri={_redact(args.DownloadOperation.Uri)}, ResultFilePath={Path(args.ResultFilePath).name}")
+            return
+
+        suffix = Path(args.ResultFilePath).suffix.lower()
+        if suffix in (".fantome", ".modpkg", ".zip"):
+            from pengu.communication.mod_store_handlers import store_downloads_dir
+            args.ResultFilePath = str(store_downloads_dir() / f"{uuid.uuid4().hex}{suffix}")
+            log.info(f"[ModStore] DownloadStarting on {_redact(self.core.Source)}: {Path(args.ResultFilePath).name}")
+        else:
+            log.info(f"[ModStore] DownloadStarting on {_redact(self.core.Source)}: {Path(args.ResultFilePath).name} (suffix {suffix})")
+            return
+
+        page_url = self.core.Source
+        page_parts = urlparse(page_url).path.strip("/").split("/")
+        slug = page_parts[1] if len(page_parts) > 1 and page_parts[0] == "mods" else ""
+
+        def _on_state_changed(sender_state, args_state):
+            op = sender_state
+            state = str(op.State)
+            if state == "Completed":
+                threading.Thread(target=self.start_install, args=({"file": str(op.ResultFilePath), "pageUrl": page_url, "slug": slug},), daemon=True).start()
+            elif state == "Interrupted":
+                log.info("[ModStore] Download interrupted: " + Path(str(op.ResultFilePath)).name + " (" + str(op.InterruptReason) + ")")
+                Path(str(op.ResultFilePath)).unlink(missing_ok=True)
+
+        args.DownloadOperation.StateChanged += _on_state_changed
 
     def _on_new_window_requested(self, sender, args):
         log.info(f"[ModStore] NewWindowRequested on {_redact(self.core.Source)}: Uri={_redact(args.Uri)}")
