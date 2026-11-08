@@ -438,6 +438,25 @@ class AccountSwitchingGUI:
         tier = self._TIER_ORDER.get((account.tier or "").strip().capitalize(), self._TIER_ORDER["Unranked"])
         return tier, self._DIVISION_ORDER.get(account.division or "", 4), -(account.lp or 0)
 
+    def _select_account_by_id(self, account_id: str) -> None:
+        """Select an account: highlight its card gold, unhighlight others, update buttons."""
+        self._selected_id = account_id
+        for acc_id, card in self._cards.items():
+            card.configure(border_color=THEME["gold"] if acc_id == account_id else THEME["border"])
+        self._on_account_select()
+
+    def _bind_clicks(self, widget, account_id):
+        """Bind single and double click on a widget and all its descendants."""
+        def click_handler(event=None):
+            self._select_account_by_id(account_id)
+        def dblclick_handler(event=None):
+            self._select_account_by_id(account_id)
+            self._on_switch_account()
+        widget.bind('<Button-1>', click_handler)
+        widget.bind('<Double-Button-1>', dblclick_handler)
+        for child in widget.winfo_children():
+            self._bind_clicks(child, account_id)
+
     def _create_account_card(self, account: Account) -> None:
         """Add one card to the account list"""
         card = ctk.CTkFrame(
@@ -521,6 +540,8 @@ class AccountSwitchingGUI:
         if extra:
             label(info, "   ·   ".join(extra), THEME["muted"], size=11).pack(fill=tk.X, pady=(4, 0))
 
+        self._bind_clicks(card, account.id)
+
     def _draw_crest(self, canvas, tier: str, size: int) -> None:
         """A tier crest: diamond in the tier colour, a card-coloured inset, and a small tier diamond in the middle"""
         colour = TIER_COLORS.get(tier, TIER_COLORS["Unranked"])
@@ -561,6 +582,15 @@ class AccountSwitchingGUI:
         self._shown_accounts = accounts
         for account in accounts:
             self._create_account_card(account)
+
+        # Keep gold border on selected account if still shown; otherwise clear selection
+        if self._selected_id and any(acc.id == self._selected_id for acc in self._shown_accounts):
+            for acc_id, card in self._cards.items():
+                card.configure(border_color=THEME["gold"] if acc_id == self._selected_id else THEME["border"])
+        else:
+            self._selected_id = None
+            for card in self._cards.values():
+                card.configure(border_color=THEME["border"])
 
         # Update account count (all saved accounts, not just the ones the filter shows)
         count = len(all_accounts)
