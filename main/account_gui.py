@@ -365,49 +365,58 @@ class AccountSwitchingGUI:
         btn_container.pack(side=tk.BOTTOM, fill=tk.X)
 
         # Switch button
-        self.switch_btn = ttk.Button(
+        self.switch_btn = ctk.CTkButton(
             btn_container,
             text="🔄 Switch Account",
-            style='Action.TButton',
+            fg_color=THEME["gold"],
+            text_color=THEME["bg"],
+            hover_color=THEME["gold_dark"],
             command=self._on_switch_account
         )
         self.switch_btn.pack(side=tk.LEFT, expand=True, padx=(0, 5))
-        self.switch_btn.config(state=tk.DISABLED)
+        self.switch_btn.configure(state=tk.DISABLED)
 
         # Add Account button
-        add_btn = ttk.Button(
+        add_btn = ctk.CTkButton(
             btn_container,
             text="➕ Add Account",
-            style='Action.TButton',
+            fg_color=THEME["panel"],
+            hover_color=THEME["border"],
             command=self._on_add_account
         )
         add_btn.pack(side=tk.LEFT, expand=True, padx=(5, 5))
 
         # Remove button
-        self.remove_btn = ttk.Button(
+        self.remove_btn = ctk.CTkButton(
             btn_container,
             text="❌ Remove",
-            style='Action.TButton',
+            fg_color="transparent",
+            border_width=1,
+            border_color=THEME["danger"],
+            text_color=THEME["danger"],
+            hover_color=THEME["border"],
             command=self._on_remove_account
         )
         self.remove_btn.pack(side=tk.LEFT, expand=True, padx=(5, 0))
-        self.remove_btn.config(state=tk.DISABLED)
+        self.remove_btn.configure(state=tk.DISABLED)
 
         # Edit button
-        self.edit_btn = ttk.Button(
+        self.edit_btn = ctk.CTkButton(
             btn_container,
             text="✏️ Edit",
-            style='Action.TButton',
+            fg_color=THEME["panel"],
+            hover_color=THEME["border"],
             command=self._on_edit_account
         )
         self.edit_btn.pack(side=tk.LEFT, expand=True, padx=(5, 0))
-        self.edit_btn.config(state=tk.DISABLED)
+        self.edit_btn.configure(state=tk.DISABLED)
 
         # Refresh button
-        refresh_btn = ttk.Button(
+        refresh_btn = ctk.CTkButton(
             btn_container,
             text="🔁 Refresh",
-            style='Action.TButton',
+            fg_color=THEME["panel"],
+            hover_color=THEME["border"],
             command=self._load_accounts
         )
         refresh_btn.pack(side=tk.RIGHT, expand=True, padx=(5, 0))
@@ -418,11 +427,11 @@ class AccountSwitchingGUI:
         status_frame.pack(side=tk.BOTTOM, fill=tk.X, padx=10, pady=(0, 10))
 
         # Status label
-        self.status_label = ttk.Label(
+        self.status_label = ctk.CTkLabel(
             status_frame,
             text="Select an account to switch",
-            style='Subtitle.TLabel',
-            anchor=tk.W
+            text_color=THEME["muted"],
+            anchor="w"
         )
         self.status_label.pack(fill=tk.X)
 
@@ -600,15 +609,15 @@ class AccountSwitchingGUI:
 
         # Update status
         if count == 0:
-            self.status_label.config(text="No accounts saved. Click 'Add Account' to add one.")
+            self.status_label.configure(text="No accounts saved. Click 'Add Account' to add one.")
         elif not accounts:
-            self.status_label.config(text="No accounts match the search or region filter")
+            self.status_label.configure(text="No accounts match the search or region filter")
         else:
             active = self.account_manager.get_active_account()
             if active:
-                self.status_label.config(text=f"Active: {account_label(active)}")
+                self.status_label.configure(text=f"Active: {account_label(active)}")
             else:
-                self.status_label.config(text="No active account selected")
+                self.status_label.configure(text="No active account selected")
 
     def _format_account_display(self, account: Account) -> str:
         """Format account for display in listbox"""
@@ -650,11 +659,11 @@ class AccountSwitchingGUI:
         """Enable the buttons for the selected account (self._selected_id), or disable them if none is shown"""
         account = self._selected_account()
         state = tk.NORMAL if account else tk.DISABLED
-        self.switch_btn.config(state=state)
-        self.remove_btn.config(state=state)
-        self.edit_btn.config(state=state)
+        self.switch_btn.configure(state=state)
+        self.remove_btn.configure(state=state)
+        self.edit_btn.configure(state=state)
         if account:
-            self.status_label.config(text=f"Selected: {account_label(account)}")
+            self.status_label.configure(text=f"Selected: {account_label(account)}")
 
     def _on_account_double_click(self, event=None) -> None:
         """Handle double-click on account"""
@@ -687,18 +696,18 @@ class AccountSwitchingGUI:
                     pass  # window was closed meanwhile
 
         def progress(message: str) -> None:
-            on_ui_thread(lambda: self.status_label.config(text=message))
+            on_ui_thread(lambda: self.status_label.configure(text=message))
 
         def done(ok: bool, message: str) -> None:
             def finish():
-                self.switch_btn.config(state=tk.NORMAL)
-                self.status_label.config(text=message)
+                self.switch_btn.configure(state=tk.NORMAL)
+                self.status_label.configure(text=message)
                 if not ok:
                     messagebox.showwarning("Switch Account", message, parent=self.window)
             on_ui_thread(finish)
 
-        self.switch_btn.config(state=tk.DISABLED)
-        self.status_label.config(text=f"Switching to {account_label(account)}...")
+        self.switch_btn.configure(state=tk.DISABLED)
+        self.status_label.configure(text=f"Switching to {account_label(account)}...")
         switch_in_background(account.id, progress, done)
 
     def _open_account_form(self, account: Optional[Account] = None) -> None:
@@ -756,7 +765,7 @@ class AccountSwitchingGUI:
 
             dialog.destroy()
             self._load_accounts()
-            self.status_label.config(text=f"Account {'updated' if editing else 'added'}: {account_label(saved)}")
+            self.status_label.configure(text=f"Account {'updated' if editing else 'added'}: {account_label(saved)}")
 
         # Buttons
         btn_frame = ttk.Frame(dialog)
