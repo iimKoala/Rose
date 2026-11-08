@@ -154,7 +154,7 @@
   margin-bottom: 4px;
   border-radius: 4px;
   cursor: pointer;
-  transition: background 0.15s ease;
+  transition: background 0.15s ease, transform 0.15s ease;
   border: 1px solid transparent;
   animation: roseItemIn 200ms ease-out backwards;
   animation-delay: calc(var(--i, 0) * 30ms);
@@ -163,6 +163,7 @@
 .account-item:hover {
   background: rgba(200, 170, 110, 0.08);
   border-color: rgba(200, 170, 110, 0.15);
+  transform: translateX(2px);
 }
 
 .account-item.active {
@@ -427,4 +428,21 @@
 
 @keyframes spin {
   to { transform: rotate(360deg); }
+}
+
+@keyframes roseActiveGlow {
+  from { box-shadow: 0 0 0 0 rgba(200, 170, 110, 0.5); }
+  to   { box-shadow: 0 0 0 6px rgba(200, 170, 110, 0); }
+}
+
+.account-item.active .account-avatar {
+  animation: roseActiveGlow 2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #rose-account-panel,
+  #rose-account-panel * {
+    animation: none !important;
+    transition: none !important;
+  }
 }
