@@ -312,6 +312,10 @@ class ModStore:
 
     def __init__(self):
         self.core = None
+        self._status = ""
+        self._form = None
+        self._status_label = None
+        self._Action = None
         self.window = webview.create_window(
             "Rose - Mod store",
             "https://runeforge.dev/mods",
@@ -333,6 +337,7 @@ class ModStore:
 
     def _before_show(self, window):
         window.native.webview.CoreWebView2InitializationCompleted += self._on_initialization_completed
+        self._build_bar(window.native)
 
     def _on_initialization_completed(self, sender, args):
         self.core = sender.CoreWebView2
@@ -361,6 +366,10 @@ class ModStore:
             p = urlparse(self.core.Source)
             origin = f"{p.scheme}://{p.hostname}"
             self._handle_install_link(uri, origin)
+        elif uri.startswith("rose://"):
+            args.Cancel = True
+            if uri == "rose://installed":
+                threading.Thread(target=self.show_installed, daemon=True).start()
         else:
             log.info(f"[ModStore] NavigationStarting on {_redact(self.core.Source)}: Uri={_redact(args.Uri)}")
 
@@ -385,8 +394,15 @@ class ModStore:
         else:
             log.info(f"[ModStore] Install link refused: {_redact(uri)}")
 
+    def show_installed(self):
+        log.info("[ModStore] Installed view requested")
+
     def show_status(self, text):
+        self._status = text
         log.info("[ModStore] " + text)
+        if self._form is not None and self._status_label is not None:
+            self._form.BeginInvoke(self._Action(lambda: setattr(self._status_label, "Text", text)))
+        self.window.set_title("Rose - Mod store" + (" - " + text if text else ""))
 
     def start_install(self, info):
         # 2) Guess mod info from page
@@ -459,7 +475,8 @@ class ModStore:
             try:
                 file = self.download_signed(info["url"])
             except Exception as e:
-                self.show_status("Download failed: " + str(e))
+                msg = str(e) if isinstance(e, RuntimeError) else type(e).__name__
+                self.show_status("Download failed: " + msg)
                 return
         else:
             file = Path(info["file"])
@@ -501,7 +518,8 @@ class ModStore:
                 timeout=300,
             )
         except Exception as e:
-            self.show_status("Install failed: " + str(e))
+            msg = str(e) if isinstance(e, RuntimeError) else type(e).__name__
+            self.show_status("Install failed: " + msg)
             Path(file).unlink(missing_ok=True)
             return
 
@@ -644,6 +662,50 @@ class ModStore:
                     return msg
         finally:
             ws.close()
+
+    def _build_bar(self, form):
+        """Native bar at the bottom of the window: Back, Home, Installed & updates, status."""
+        try:
+            import clr
+            clr.AddReference("System.Windows.Forms")
+            clr.AddReference("System.Drawing")
+            from System import Action
+            from System.Windows.Forms import Panel, Button, Label, DockStyle, FlatStyle, AnchorStyles
+            from System.Drawing import Color, Font, ContentAlignment
+            dark, gold, edge, light = (Color.FromArgb(1, 10, 19), Color.FromArgb(200, 170, 110),
+                                       Color.FromArgb(120, 90, 40), Color.FromArgb(240, 230, 210))
+            bar = Panel()
+            bar.Dock = DockStyle.Bottom
+            bar.Height = 36
+            bar.BackColor = dark
+            x = 8
+            for text, width, action in (("◀ Back", 80, lambda: self.window.evaluate_js("history.back()")),
+                                        ("Home", 70, lambda: self.window.load_url("https://runeforge.dev/mods")),
+                                        ("Installed && updates", 150, self.show_installed)):
+                b = Button()
+                b.Text = text
+                b.FlatStyle = FlatStyle.Flat
+                b.FlatAppearance.BorderColor = edge
+                b.ForeColor = gold
+                b.BackColor = dark
+                b.Font = Font("Segoe UI", 9)
+                b.SetBounds(x, 5, width, 26)
+                # Clicks run on the UI thread; pywebview calls must not block it
+                b.Click += lambda s, e, a=action: threading.Thread(target=a, daemon=True).start()
+                bar.Controls.Add(b)
+                x += width + 8
+            label = Label()
+            label.ForeColor = light
+            label.BackColor = dark
+            label.Font = Font("Segoe UI", 9)
+            label.TextAlign = ContentAlignment.MiddleRight
+            label.SetBounds(x, 8, max(form.ClientSize.Width - x - 12, 100), 20)
+            label.Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top
+            bar.Controls.Add(label)
+            form.Controls.Add(bar)
+            self._form, self._status_label, self._Action = form, label, Action
+        except Exception as e:
+            log.error(f"[ModStore] Could not build the bar: {e}")
 
     def run(self):
         webview.start(
