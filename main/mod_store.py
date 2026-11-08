@@ -3,6 +3,7 @@
 """Mod store - opens RuneForge mod store in a WebView2 window."""
 
 import threading
+from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 
 import webview
@@ -12,6 +13,32 @@ from utils.core.paths import get_user_data_dir
 
 
 log = get_named_logger("mod_store", "mod_store")
+
+
+def _redact(uri: str) -> str:
+    try:
+        parsed = urlparse(uri)
+        host = parsed.hostname or ""
+        port = f":{parsed.port}" if parsed.port else ""
+        netloc = f"{host}{port}"
+
+        extra = ""
+        if parsed.scheme == "ltk" and parsed.query:
+            qs = parse_qs(parsed.query)
+            url_param = qs.get("url", [""])[0]
+            if url_param:
+                extra = " (url: " + _redact(url_param) + ")"
+
+        if parsed.query:
+            qs = parse_qs(parsed.query)
+            query_parts = [f"{key}=…" for key in qs]
+            query = "?" + "&".join(query_parts)
+        else:
+            query = ""
+
+        return f"{parsed.scheme}://{netloc}{parsed.path}{query}{extra}"
+    except Exception:
+        return "<unparseable>"
 
 
 class ModStore:
@@ -55,9 +82,9 @@ class ModStore:
                 info = {"url": url, "name": name, "author": author, "pageUrl": page_url, "slug": slug}
                 threading.Thread(target=self.start_install, args=(info,), daemon=True).start()
             else:
-                log.info(f"[ModStore] LaunchingExternalUriScheme refused: {uri}")
+                log.info(f"[ModStore] LaunchingExternalUriScheme refused: {_redact(uri)}")
         else:
-            log.info(f"[ModStore] LaunchingExternalUriScheme on {self.core.Source}: Uri={args.Uri}")
+            log.info(f"[ModStore] LaunchingExternalUriScheme on {_redact(self.core.Source)}: Uri={_redact(args.Uri)}")
 
     def _on_navigation_starting(self, sender, args):
         uri = args.Uri
@@ -76,18 +103,18 @@ class ModStore:
                 info = {"url": url, "name": name, "author": author, "pageUrl": page_url, "slug": slug}
                 threading.Thread(target=self.start_install, args=(info,), daemon=True).start()
             else:
-                log.info(f"[ModStore] NavigationStarting refused: {uri}")
+                log.info(f"[ModStore] NavigationStarting refused: {_redact(uri)}")
         else:
-            log.info(f"[ModStore] NavigationStarting on {self.core.Source}: Uri={args.Uri}")
+            log.info(f"[ModStore] NavigationStarting on {_redact(self.core.Source)}: Uri={_redact(args.Uri)}")
 
     def start_install(self, info):
-        log.info(f"[ModStore] start_install: {info}")
+        log.info(f"[ModStore] start_install: name={info['name']}, slug={info['slug']}")
 
     def _on_download_starting(self, sender, args):
-        log.info(f"[ModStore] DownloadStarting on {self.core.Source}: Uri={args.DownloadOperation.Uri}, ResultFilePath={args.ResultFilePath}")
+        log.info(f"[ModStore] DownloadStarting on {_redact(self.core.Source)}: Uri={_redact(args.DownloadOperation.Uri)}, ResultFilePath={Path(args.ResultFilePath).name}")
 
     def _on_new_window_requested(self, sender, args):
-        log.info(f"[ModStore] NewWindowRequested on {self.core.Source}: Uri={args.Uri}")
+        log.info(f"[ModStore] NewWindowRequested on {_redact(self.core.Source)}: Uri={_redact(args.Uri)}")
 
     def run(self):
         webview.start(
