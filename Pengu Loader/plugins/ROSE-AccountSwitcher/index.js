@@ -319,9 +319,12 @@
       const listContainer = document.createElement("div");
       listContainer.className = "account-list-container";
 
+      let idx = 0;
       for (const acc of accounts) {
         const item = document.createElement("div");
         item.className = "account-item" + (acc.isActive ? " active" : "");
+        item.style.setProperty("--i", Math.min(idx, 10));
+        idx++;
 
         // Avatar
         const avatar = document.createElement("div");
