@@ -5,8 +5,10 @@ Mod Store message handlers
 Mixed into MessageHandler; kept separate so the mod store code stays in a small file.
 """
 
+import hashlib
 import json
 import logging
+from datetime import datetime, timezone
 from pathlib import Path
 
 from utils.core.paths import get_user_data_dir
@@ -63,7 +65,50 @@ class ModStoreHandlersMixin:
 
     def _handle_mod_store_install(self, payload: dict) -> None:
         """Install a mod."""
-        self._send_mod_store_response(payload, {"type": "mod-store-install-response", "success": False, "error": "Not built yet"})
+        path = None
+        try:
+            path = self._store_download_path(payload.get("file") or "")
+            if path is None:
+                self._send_mod_store_response(payload, {"type": "mod-store-install-response", "success": False, "error": "Only files the mod store downloaded can be installed"})
+                return
+
+            kind = payload.get("kind")
+            origin = dict(payload.get("origin") or {})
+            errors = []
+
+            if kind == "champion":
+                champion_id = int(payload.get("championId") or 0)
+                skin_ids = [int(s) for s in payload.get("skinIds") or []]
+                folder, manifest, mod_name = self.mod_storage.import_mod_file(champion_id, path, skin_ids)
+                item = {"fileName": path.name, "path": str(folder), "modName": mod_name, "targetManifest": str(manifest)}
+                remove = lambda it: self.mod_storage.delete_champion_mod(champion_id, mod_name=it["modName"])
+                skins = True
+            elif kind == "category":
+                category = payload.get("category")
+                if category not in self.mod_storage.MOD_CATEGORIES:
+                    self._send_mod_store_response(payload, {"type": "mod-store-install-response", "success": False, "error": f"Unknown category: {category}"})
+                    return
+                folder, mod_name = self.mod_storage.import_category_mod_file(category, path)
+                item = {"fileName": path.name, "path": str(folder), "modName": mod_name}
+                remove = lambda it: self.mod_storage.delete_category_mod(category, it["modName"])
+                skins = False
+            else:
+                self._send_mod_store_response(payload, {"type": "mod-store-install-response", "success": False, "error": "Unknown kind"})
+                return
+
+            sha256 = hashlib.sha256(path.read_bytes()).hexdigest()
+            kept = self._check_imported_mods([item], errors, remove, skins=skins)
+
+            if kept:
+                self.mod_storage.write_origin(Path(kept[0]["path"]), {**origin, "installedAt": datetime.now(timezone.utc).isoformat(), "sha256": sha256})
+
+            self._send_mod_store_response(payload, {"type": "mod-store-install-response", "success": bool(kept), "modName": item["modName"], "health": kept[0].get("health") if kept else None, "error": errors[0]["error"] if errors else None})
+        except Exception as e:
+            log.exception("mod-store-install failed")
+            self._send_mod_store_response(payload, {"type": "mod-store-install-response", "success": False, "error": str(e)})
+        finally:
+            if path is not None:
+                path.unlink(missing_ok=True)
 
     def _handle_mod_store_skins(self, payload: dict) -> None:
         """List available skins from the mod store."""
