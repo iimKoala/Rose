@@ -118,15 +118,20 @@ class AccountSwitchingGUI:
 
         # Create UI
         self._create_menu()
-        self.sidebar = tk.Frame(self.window, bg=THEME["panel"], width=220)
+        self.sidebar = ctk.CTkFrame(self.window, fg_color=THEME["panel"], corner_radius=0, width=220)
         self.sidebar.pack(side=tk.LEFT, fill=tk.Y)
         self.sidebar.pack_propagate(False)
 
         # Add Account button in sidebar
-        add_btn = ttk.Button(
+        add_btn = ctk.CTkButton(
             self.sidebar,
             text="+  ADD ACCOUNT",
-            style='Gold.TButton',
+            fg_color="transparent",
+            border_width=1,
+            border_color=THEME["gold"],
+            text_color=THEME["gold"],
+            hover_color=THEME["border"],
+            height=36,
             command=self._on_add_account,
         )
         add_btn.pack(fill=tk.X, padx=12, pady=(16, 12))
@@ -141,18 +146,13 @@ class AccountSwitchingGUI:
 
         # Flat export/import buttons at the bottom of the sidebar (side=BOTTOM: packed first sits lowest)
         for text, command, pady in (("⇩  Export", self._on_export, (0, 12)), ("⇧  Import", self._on_import, (0, 2))):
-            tk.Button(
+            ctk.CTkButton(
                 self.sidebar,
                 text=text,
-                bg=THEME["panel"],
-                fg=THEME["text"],
-                activebackground=THEME["border"],
-                activeforeground=THEME["text"],
-                relief=tk.FLAT,
-                bd=0,
-                anchor=tk.W,
-                padx=8,
-                cursor="hand2",
+                fg_color="transparent",
+                text_color=THEME["text"],
+                hover_color=THEME["border"],
+                anchor="w",
                 command=command,
             ).pack(side=tk.BOTTOM, fill=tk.X, padx=12, pady=pady)
 
