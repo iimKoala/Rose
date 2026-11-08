@@ -11,6 +11,7 @@ from tkinter import ttk, messagebox, filedialog, simpledialog
 from typing import Optional
 
 from utils.core.logging import get_logger
+from utils.core.paths import get_asset_path
 from main.account_manager import get_account_manager, Account
 from main.account_secrets import set_password, get_password
 
@@ -19,6 +20,29 @@ _account_gui: Optional["AccountSwitchingGUI"] = None
 
 
 log = get_logger()
+
+THEME = {
+    "bg": "#010a13", "panel": "#0a1428", "card": "#0b1621", "border": "#1e2d3d",
+    "gold": "#c8aa6e", "gold_dark": "#785a28", "text": "#f0e6d2", "muted": "#a09b8c",
+    "teal": "#0ac8b9", "teal_dark": "#005a82", "danger": "#e84057",
+}
+TIER_COLORS = {
+    "Challenger": "#f4c874", "Grandmaster": "#cd4545", "Master": "#9d48e0", "Diamond": "#576bce",
+    "Emerald": "#2c9a6b", "Platinum": "#4e9996", "Gold": "#cd8837", "Silver": "#8a9ba8",
+    "Bronze": "#8c5a3c", "Iron": "#6b6461", "Unranked": "#5b5a56",
+}
+
+
+def load_league_font() -> str:
+    """Load Rose's Beaufort font for this process only; fall back to Georgia"""
+    try:
+        import ctypes
+        for name in ("BeaufortforLOL-Bold.ttf", "BeaufortforLOL-Regular.ttf"):
+            ctypes.windll.gdi32.AddFontResourceExW(str(get_asset_path(name)), 0x10, 0)  # 0x10 = FR_PRIVATE
+        return "Beaufort for LOL"
+    except Exception as e:
+        log.debug(f"[AccountGUI] League font not loaded: {e}")
+        return "Georgia"
 
 
 def account_label(account: Account) -> str:
