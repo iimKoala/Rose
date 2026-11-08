@@ -71,18 +71,24 @@ class AccountHandlersMixin:
             self._send_account_response(payload, {"type": "account-list-response", "accounts": [], "error": str(e)})
 
     def _handle_account_switch(self, payload: dict) -> None:
-        """Mark an account as active (signing in for you is the Log In step)."""
+        """Start signing the Riot Client in to a saved account (League closes and restarts)."""
         try:
             account_id = payload.get("id", "")
             if not account_id:
                 self._send_account_response(payload, {"type": "account-switch-response", "success": False, "error": "Account id is required"})
                 return
+            if not self._get_account_manager().get_account(account_id):
+                self._send_account_response(payload, {"type": "account-switch-response", "success": False, "error": "Account not found"})
+                return
 
-            success = self._get_account_manager().switch_account(account_id)
-            response = {"type": "account-switch-response", "success": success, "id": account_id}
-            if not success:
-                response["error"] = "Account not found"
-            self._send_account_response(payload, response)
+            from main.account_login import game_in_progress, switch_in_background
+            if game_in_progress():
+                self._send_account_response(payload, {"type": "account-switch-response", "success": False, "error": "Can't switch accounts during a game"})
+                return
+
+            # Reply first: the switch closes this League client, and with it the panel
+            self._send_account_response(payload, {"type": "account-switch-response", "success": True, "id": account_id})
+            switch_in_background(account_id)
         except Exception as e:
             log.error(f"[AccountSwitcher] Failed to switch account: {e}")
             self._send_account_response(payload, {"type": "account-switch-response", "success": False, "error": str(e)})

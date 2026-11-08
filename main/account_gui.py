@@ -6,12 +6,13 @@ Account Switching GUI - Window for managing and switching between accounts
 
 import threading
 import tkinter as tk
-from tkinter import ttk, messagebox
+from pathlib import Path
+from tkinter import ttk, messagebox, filedialog, simpledialog
 from typing import Optional
 
 from utils.core.logging import get_logger
 from main.account_manager import get_account_manager, Account
-from main.account_secrets import set_password
+from main.account_secrets import set_password, get_password
 
 # Module-level reference to the account switcher window
 _account_gui: Optional["AccountSwitchingGUI"] = None
@@ -33,6 +34,7 @@ class AccountSwitchingGUI:
         self.account_manager = get_account_manager()
         self.window: Optional[tk.Toplevel] = None
         self._lock = threading.Lock()
+        self._shown_accounts: list[Account] = []  # accounts in list order, after search/filter/sort
 
         # Create the window
         self._create_window()
@@ -71,13 +73,84 @@ class AccountSwitchingGUI:
         style.configure('Frame.TFrame', background='#f0f0f0')
 
         # Create UI
+        self._create_menu()
         self._create_header()
+        self._create_search_bar()
         self._create_account_list()
         self._create_buttons()
         self._create_status_bar()
 
         # Bind close event
         self.window.protocol("WM_DELETE_WINDOW", self._on_close)
+
+    def _create_menu(self) -> None:
+        """File menu: import and export account lists"""
+        menubar = tk.Menu(self.window)
+        file_menu = tk.Menu(menubar, tearoff=0)
+        file_menu.add_command(label="Import accounts from a text file...", command=self._on_import)
+        file_menu.add_command(label="Export accounts...", command=self._on_export)
+        menubar.add_cascade(label="File", menu=file_menu)
+        self.window.config(menu=menubar)
+
+    def _on_import(self) -> None:
+        """Import username:password lines; invalid ones go to <file>_skipped.txt"""
+        from main.account_import import REGIONS, import_accounts
+
+        path = filedialog.askopenfilename(
+            parent=self.window,
+            title="Import accounts (one username:password per line)",
+            filetypes=[("Text files", "*.txt"), ("All files", "*.*")],
+        )
+        if not path:
+            return
+        region = simpledialog.askstring(
+            "Import accounts", "Region for lines that don't name one (e.g. NA, EUW):",
+            initialvalue="NA", parent=self.window,
+        )
+        if region is None:
+            return
+        region = region.strip().upper() or "NA"
+        if region not in REGIONS:
+            messagebox.showwarning("Import accounts", f"Unknown region: {region}", parent=self.window)
+            return
+
+        try:
+            result = import_accounts(Path(path), self.account_manager, set_password, region)
+        except Exception as e:
+            log.error(f"[AccountGUI] Import failed: {e}")
+            messagebox.showerror("Import accounts", f"Could not import the file:\n{e}", parent=self.window)
+            return
+
+        self._load_accounts()
+        log.info(f"[AccountGUI] Imported {result.added} accounts, skipped {len(result.skipped)} lines")
+        message = f"Imported {result.added} account{'s' if result.added != 1 else ''}."
+        if result.skipped:
+            message += f"\n\nSkipped {len(result.skipped)} line{'s' if len(result.skipped) != 1 else ''}. The list is in:\n{result.skipped_file}"
+        messagebox.showinfo("Import accounts", message, parent=self.window)
+
+    def _on_export(self) -> None:
+        """Export accounts, with passwords, to a text file that Import can read back"""
+        from main.account_import import export_accounts
+
+        accounts = self.account_manager.get_all_accounts()
+        if not accounts:
+            messagebox.showinfo("Export accounts", "No accounts to export.", parent=self.window)
+            return
+        include_passwords = True
+        path = filedialog.asksaveasfilename(
+            parent=self.window, title="Export accounts", defaultextension=".txt",
+            initialfile="rose_accounts.txt", filetypes=[("Text files", "*.txt")],
+        )
+        if not path:
+            return
+        try:
+            count = export_accounts(Path(path), accounts, get_password, include_passwords)
+        except Exception as e:
+            log.error(f"[AccountGUI] Export failed: {e}")
+            messagebox.showerror("Export accounts", f"Could not export:\n{e}", parent=self.window)
+            return
+        log.info(f"[AccountGUI] Exported {count} accounts ({'with' if include_passwords else 'without'} passwords)")
+        messagebox.showinfo("Export accounts", f"Exported {count} account{'s' if count != 1 else ''} to:\n{path}", parent=self.window)
 
     def _create_header(self) -> None:
         """Create the header section"""
@@ -100,14 +173,41 @@ class AccountSwitchingGUI:
         )
         self.account_count_label.pack(side=tk.LEFT, padx=(5, 0))
 
+    def _create_search_bar(self) -> None:
+        """Create search box and region dropdown above the account list"""
+        search_frame = ttk.Frame(self.window)
+        search_frame.pack(fill=tk.X, padx=10, pady=(0, 5))
+
+        ttk.Label(search_frame, text="Search:").pack(side=tk.LEFT, padx=(0, 5))
+
+        self.search_entry = ttk.Entry(search_frame, width=30)
+        self.search_entry.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 10))
+        self.search_entry.bind('<KeyRelease>', lambda _: self._load_accounts())
+
+        ttk.Label(search_frame, text="Region:").pack(side=tk.LEFT, padx=(0, 5))
+
+        # Regions are filled in by _load_accounts, so new ones show up
+        self.region_combo = ttk.Combobox(search_frame, values=["All regions"], state="readonly", width=12)
+        self.region_combo.set("All regions")
+        self.region_combo.pack(side=tk.LEFT, padx=(0, 5))
+        self.region_combo.bind('<<ComboboxSelected>>', lambda _: self._load_accounts())
+
     def _create_account_list(self) -> None:
-        """Create the account list section"""
+        """Create the account list section with a tier sidebar"""
         list_frame = ttk.Frame(self.window)
         list_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=5)
 
-        # Listbox with scrollbar
-        list_container = ttk.Frame(list_frame)
-        list_container.pack(fill=tk.BOTH, expand=True)
+        # Main container with sidebar + account list
+        main_container = ttk.Frame(list_frame)
+        main_container.pack(fill=tk.BOTH, expand=True)
+
+        # Sidebar for tier counts
+        self.tier_sidebar = ttk.Frame(main_container)
+        self.tier_sidebar.pack(side=tk.LEFT, fill=tk.Y, padx=(0, 5))
+
+        # Account list with scrollbar
+        list_container = ttk.Frame(main_container)
+        list_container.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
         # Account list
         self.account_listbox = tk.Listbox(
@@ -133,6 +233,34 @@ class AccountSwitchingGUI:
         # Bind selection event
         self.account_listbox.bind('<<ListboxSelect>>', self._on_account_select)
         self.account_listbox.bind('<Double-Button-1>', self._on_account_double_click)
+
+        # Initial sidebar
+        self._update_tier_sidebar()
+
+    def _update_tier_sidebar(self) -> None:
+        """Update the sidebar showing account counts per tier"""
+        for widget in self.tier_sidebar.winfo_children():
+            widget.destroy()
+
+        tier_order = list(self._TIER_ORDER)
+
+        accounts = self.account_manager.get_all_accounts()
+        counts: dict[str, int] = {}
+        for acc in accounts:
+            # The client reports tiers in capitals (SILVER); empty or NONE means unranked
+            tier = (acc.tier or "").strip().capitalize()
+            if tier not in tier_order:
+                tier = "Unranked"
+            counts[tier] = counts.get(tier, 0) + 1
+
+        for tier in tier_order:
+            count = counts.get(tier, 0)
+            label = ttk.Label(
+                self.tier_sidebar,
+                text=f"{tier} ({count})",
+                font=('Helvetica', 9),
+            )
+            label.pack(pady=(1, 0), padx=5, anchor=tk.W)
 
     def _create_buttons(self) -> None:
         """Create the action buttons"""
@@ -205,22 +333,61 @@ class AccountSwitchingGUI:
         )
         self.status_label.pack(fill=tk.X)
 
-    def _load_accounts(self) -> None:
-        """Load and display accounts"""
-        self.account_listbox.delete(0, tk.END)
-        accounts = self.account_manager.get_all_accounts()
+    _TIER_ORDER = {
+        "Challenger": 0, "Grandmaster": 1, "Master": 2, "Diamond": 3,
+        "Emerald": 4, "Platinum": 5, "Gold": 6, "Silver": 7,
+        "Bronze": 8, "Iron": 9, "Unranked": 10,
+    }
+    _DIVISION_ORDER = {"I": 0, "II": 1, "III": 2, "IV": 3}
 
+    def _rank_key(self, account: Account) -> tuple:
+        """Sort key, highest rank first: tier, then division, then LP"""
+        tier = self._TIER_ORDER.get((account.tier or "").strip().capitalize(), self._TIER_ORDER["Unranked"])
+        return tier, self._DIVISION_ORDER.get(account.division or "", 4), -(account.lp or 0)
+
+    def _load_accounts(self) -> None:
+        """Load and display accounts, filtered and sorted"""
+        self.account_listbox.delete(0, tk.END)
+        all_accounts = self.account_manager.get_all_accounts()
+        accounts = all_accounts
+
+        # Keep the region list current, so a newly added region can be picked
+        regions = sorted({acc.region for acc in all_accounts if acc.region})
+        self.region_combo.config(values=["All regions"] + regions)
+
+        # Filter by search text: the name shown in the list (Riot ID, or username before first sign-in) or note
+        search_text = self.search_entry.get().strip().lower()
+        if search_text:
+            accounts = [
+                acc for acc in accounts
+                if search_text in account_label(acc).lower()
+                or search_text in (acc.note or "").lower()
+            ]
+
+        # Filter by region
+        selected = self.region_combo.get()
+        if selected != "All regions":
+            accounts = [acc for acc in accounts if acc.region == selected]
+
+        # Sort by rank, highest first
+        accounts = sorted(accounts, key=self._rank_key)
+
+        # Rows map to this list, so a click picks the account it shows
+        self._shown_accounts = accounts
         for account in accounts:
             self.account_listbox.insert(tk.END, self._format_account_display(account))
 
-        # Update account count
-        count = len(accounts)
+        # Update account count (all saved accounts, not just the ones the filter shows)
+        count = len(all_accounts)
         self.account_count_label.config(text=f"({count} account{'s' if count != 1 else ''})")
+        self._update_tier_sidebar()
         self._on_account_select()
 
         # Update status
         if count == 0:
             self.status_label.config(text="No accounts saved. Click 'Add Account' to add one.")
+        elif not accounts:
+            self.status_label.config(text="No accounts match the search or region filter")
         else:
             active = self.account_manager.get_active_account()
             if active:
@@ -262,9 +429,8 @@ class AccountSwitchingGUI:
         selection = self.account_listbox.curselection()
         if not selection:
             return None
-        accounts = self.account_manager.get_all_accounts()
         idx = selection[0]
-        return accounts[idx] if idx < len(accounts) else None
+        return self._shown_accounts[idx] if idx < len(self._shown_accounts) else None
 
     def _on_account_select(self, event=None) -> None:
         """Handle account selection"""
@@ -281,24 +447,45 @@ class AccountSwitchingGUI:
         self._on_switch_account()
 
     def _on_switch_account(self) -> None:
-        """Mark the selected account as active (signing in for you is the Log In step)"""
+        """Sign the Riot Client in to the selected account and start League"""
+        from main.account_login import switch_in_background
+
         account = self._selected_account()
         if not account:
             return
 
         if not messagebox.askyesno(
             "Switch Account",
-            f"Switch to account:\n\n{account_label(account)}\nRegion: {account.region}",
+            f"Switch to {account_label(account)}?\n\n"
+            "Rose will close League, sign out of the Riot Client, sign in to this account "
+            "and start League again.",
             parent=self.window,
         ):
             return
 
-        if self.account_manager.switch_account(account.id):
-            self._load_accounts()
-            self.status_label.config(text=f"Account switched to: {account_label(account)}")
-            log.info(f"[AccountGUI] Switched to account {account.id}")
-        else:
-            messagebox.showerror("Error", "Failed to switch account", parent=self.window)
+        def on_ui_thread(func):
+            # The switch runs on another thread; Tk calls must run on the window's own thread
+            window = self.window
+            if window is not None:
+                try:
+                    window.after(0, func)
+                except (tk.TclError, RuntimeError):
+                    pass  # window was closed meanwhile
+
+        def progress(message: str) -> None:
+            on_ui_thread(lambda: self.status_label.config(text=message))
+
+        def done(ok: bool, message: str) -> None:
+            def finish():
+                self.switch_btn.config(state=tk.NORMAL)
+                self.status_label.config(text=message)
+                if not ok:
+                    messagebox.showwarning("Switch Account", message, parent=self.window)
+            on_ui_thread(finish)
+
+        self.switch_btn.config(state=tk.DISABLED)
+        self.status_label.config(text=f"Switching to {account_label(account)}...")
+        switch_in_background(account.id, progress, done)
 
     def _open_account_form(self, account: Optional[Account] = None) -> None:
         """Add (account=None) or edit an account: login username, password, region, note"""

@@ -431,6 +431,8 @@
 
   // Switch to an account
   async function switchAccount(account) {
+    if (account.isActive) return;
+    if (!confirm("Switch to " + (account.riotId || "this account") + "? League will close and sign in again.")) return;
     const flyoutContent = document.querySelector("#" + FLYOUT_ID + " .lc-flyout-content");
 
     // Show loading state

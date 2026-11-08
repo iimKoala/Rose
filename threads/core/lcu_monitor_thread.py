@@ -128,7 +128,7 @@ class LCUMonitorThread(threading.Thread):
                     now = time.time()
                     if now - self.last_language_check >= 30.0 and getattr(self.state, "phase", None) != "InProgress":
                         self._check_language_change()
-                    if now - self.last_account_check >= 600.0:
+                    if now - self.last_account_check >= 60.0:
                         self._check_account_rank()
 
                 # WebSocket disconnected
