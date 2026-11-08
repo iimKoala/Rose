@@ -385,8 +385,132 @@ class ModStore:
         else:
             log.info(f"[ModStore] Install link refused: {_redact(uri)}")
 
+    def show_status(self, text):
+        log.info("[ModStore] " + text)
+
     def start_install(self, info):
-        log.info(f"[ModStore] start_install: name={info.get('name', '')}, slug={info.get('slug', '')}")
+        # 2) Guess mod info from page
+        try:
+            title = self.window.evaluate_js("document.title") or ""
+        except Exception:
+            title = ""
+
+        name = info.get("name") or title.split(" - ")[0].strip() or info.get("slug", "")
+
+        try:
+            page_text = self.window.evaluate_js("document.body.innerText.slice(0, 4000)") or ""
+        except Exception:
+            page_text = ""
+
+        page_text_lower = page_text.lower()
+
+        guess_kind = "champion" if "champion skin" in page_text_lower else "category"
+
+        guess_category = "others"
+        for value, label in CATEGORIES:
+            if value in page_text_lower or label.lower() in page_text_lower:
+                guess_category = value
+                break
+
+        # 3) Champions
+        champions = []
+        error = None
+        try:
+            champs = self.request_rose("mod-store-champions", {}, timeout=15)
+            if champs.get("success"):
+                champions = champs.get("champions", [])
+            else:
+                error = champs.get("error")
+        except Exception as e:
+            champions = []
+            error = str(e)
+
+        guess_champion = 0
+        if champions:
+            for champ in champions:
+                if champ.get("name", "").lower() in name.lower():
+                    guess_champion = champ.get("id", 0)
+                    break
+            if guess_champion == 0:
+                guess_champion = champions[0].get("id", 0)
+
+        # 4) Ask user
+        choice = self.ask_where({
+            "name": name,
+            "author": info.get("author", ""),
+            "guessKind": guess_kind,
+            "guessChampion": guess_champion,
+            "guessCategory": guess_category,
+            "champions": champions,
+            "categories": [{"value": v, "label": l} for v, l in CATEGORIES],
+            "error": error,
+        })
+
+        # 5) Cancellation
+        if choice is None:
+            if info.get("file"):
+                Path(info["file"]).unlink(missing_ok=True)
+            self.show_status("Install cancelled")
+            return
+
+        # 6) File
+        if info.get("url"):
+            self.show_status("Downloading " + name + "...")
+            try:
+                file = self.download_signed(info["url"])
+            except Exception as e:
+                self.show_status("Download failed: " + str(e))
+                return
+        else:
+            file = Path(info["file"])
+
+        # 7) releaseId
+        release_id = ""
+        download_url = info.get("url", "")
+        if download_url:
+            try:
+                parts = urlparse(download_url).path.rstrip("/").split("/")
+                for i, part in enumerate(parts):
+                    if part == "releases" and i + 1 < len(parts):
+                        release_id = parts[i + 1]
+                        break
+            except Exception:
+                release_id = ""
+
+        # 8) Install
+        self.show_status("Installing " + name + "...")
+        try:
+            result = self.request_rose(
+                "mod-store-install",
+                {
+                    "file": str(file),
+                    "kind": choice.get("kind"),
+                    "championId": choice.get("championId"),
+                    "skinIds": choice.get("skinIds") or [],
+                    "category": choice.get("category"),
+                    "origin": {
+                        "source": "runeforge",
+                        "slug": info.get("slug", ""),
+                        "pageUrl": info.get("pageUrl", ""),
+                        "releaseId": release_id,
+                        "version": "",
+                        "name": name,
+                        "author": info.get("author", ""),
+                    },
+                },
+                timeout=300,
+            )
+        except Exception as e:
+            self.show_status("Install failed: " + str(e))
+            Path(file).unlink(missing_ok=True)
+            return
+
+        # 9) Result
+        if result.get("success"):
+            health = (result.get("health") or {}).get("health") or "checked"
+            self.show_status("Installed " + name + " - LTK Manager: " + health)
+        else:
+            self.show_status("Not installed: " + str(result.get("error")))
 
     def _on_download_starting(self, sender, args):
         p = urlparse(self.core.Source)
