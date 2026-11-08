@@ -68,33 +68,50 @@ class AccountSwitchingGUI:
 
     def _create_window(self) -> None:
         """Create the account switching window"""
+        self.title_font = load_league_font()
         self.window = tk.Toplevel(self.parent) if self.parent else tk.Tk()
         self.window.title("Rose - Account Switcher")
-        self.window.geometry("500x400")
-        self.window.minsize(400, 350)
+        self.window.geometry("1000x650")
+        self.window.minsize(820, 520)
+        self.window.configure(background=THEME["bg"])
         self.window.resizable(True, True)
 
         # Center the window
         self.window.update_idletasks()
         screen_width = self.window.winfo_screenwidth()
         screen_height = self.window.winfo_screenheight()
-        x = (screen_width - 500) // 2
-        y = (screen_height - 400) // 2
-        self.window.geometry(f"500x400+{x}+{y}")
+        x = (screen_width - 1000) // 2
+        y = (screen_height - 650) // 2
+        self.window.geometry(f"1000x650+{x}+{y}")
 
         # Configure styles
         style = ttk.Style()
         style.theme_use('clam')
 
         # Configure custom styles
-        style.configure('Title.TLabel', font=('Helvetica', 16, 'bold'))
-        style.configure('Subtitle.TLabel', font=('Helvetica', 10))
+        style.configure('Title.TLabel', font=(self.title_font, 22, 'bold'), foreground=THEME['text'])
+        style.configure('Subtitle.TLabel', foreground=THEME['muted'])
+        style.configure('Kicker.TLabel', font=('Segoe UI', 9, 'bold'), foreground=THEME['gold'])
+        style.configure('Gold.TButton', background=THEME['panel'], foreground=THEME['gold'])
+        style.configure('Teal.TButton', background=THEME['panel'], foreground=THEME['teal'])
         style.configure('Action.TButton', font=('Helvetica', 10))
         style.configure('Account.TListView', font=('Helvetica', 10))
         style.configure('Account.TLabel', font=('Helvetica', 10))
 
         # Configure frame styles
-        style.configure('Frame.TFrame', background='#f0f0f0')
+        # Default ttk frames and labels (every frame and label without its own style)
+        style.configure('TFrame', background=THEME['bg'])
+        style.configure('TLabel', background=THEME['bg'], foreground=THEME['text'])
+        style.configure('TButton', background=THEME['panel'], foreground=THEME['text'],
+                        bordercolor=THEME['border'], lightcolor=THEME['panel'], darkcolor=THEME['panel'])
+        style.map('TButton', background=[('disabled', THEME['bg']), ('active', THEME['border'])],
+                  foreground=[('disabled', THEME['muted'])])
+
+        # Style TEntry and TCombobox fields (the region box is read-only, which clam styles separately)
+        style.configure('TEntry', fieldbackground=THEME['panel'], foreground=THEME['text'], insertcolor=THEME['text'])
+        style.configure('TCombobox', fieldbackground=THEME['panel'], foreground=THEME['text'])
+        style.map('TCombobox', fieldbackground=[('readonly', THEME['panel'])], foreground=[('readonly', THEME['text'])],
+                  selectbackground=[('readonly', THEME['panel'])], selectforeground=[('readonly', THEME['text'])])
 
         # Create UI
         self._create_menu()
