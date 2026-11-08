@@ -43,6 +43,24 @@ class ModStoreHandlersMixin:
         payload['requestId'] = request.get('requestId')
         self._send_response(json.dumps(payload))
 
+    def _store_download_path(self, raw) -> Path | None:
+        """Return a Path only if raw names an existing .fantome/.modpkg/.zip file inside store_downloads_dir()."""
+        p = Path(raw)
+        if not p.is_file():
+            log.warning("Store download path refused: %s (not a file)", raw)
+            return None
+        try:
+            if not p.resolve().is_relative_to(store_downloads_dir().resolve()):
+                log.warning("Store download path refused: %s (outside store-downloads)", raw)
+                return None
+        except (OSError, ValueError):
+            log.warning("Store download path refused: %s", raw)
+            return None
+        if p.suffix not in (".fantome", ".modpkg", ".zip"):
+            log.warning("Store download path refused: %s (bad suffix)", raw)
+            return None
+        return p
+
     def _handle_mod_store_install(self, payload: dict) -> None:
         """Install a mod."""
         self._send_mod_store_response(payload, {"type": "mod-store-install-response", "success": False, "error": "Not built yet"})
