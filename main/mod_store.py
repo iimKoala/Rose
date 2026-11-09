@@ -3,9 +3,11 @@
 """Mod store - opens RuneForge mod store in a WebView2 window."""
 
 import json
+import re
 import threading
 import time
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 
@@ -313,6 +315,16 @@ def _redact(uri: str) -> str:
         return "<unparseable>"
 
 
+def _parse_when(text: str) -> datetime:
+    text = text.strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    dt = datetime.fromisoformat(text)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
 class _InstalledApi:
     def __init__(self, store):
         self.store = store
@@ -336,7 +348,88 @@ class _InstalledApi:
         return False
 
     def check_updates(self):
-        return []
+        from config import APP_VERSION
+
+        results = []
+        first = True
+        for mod in self.mods:
+            page_url = mod.get("pageUrl") or ""
+            if not page_url.startswith("https://runeforge.dev/"):
+                continue
+            if not first:
+                time.sleep(1)
+            first = False
+
+            try:
+                resp = requests.get(
+                    page_url,
+                    headers={"User-Agent": f"Rose/{APP_VERSION}"},
+                    timeout=20,
+                )
+            except Exception as e:
+                results.append({
+                    "slug": mod.get("slug"),
+                    "updateAvailable": False,
+                    "error": "Couldn't check (" + type(e).__name__ + ")",
+                })
+                continue
+
+            if resp.status_code != 200:
+                results.append({
+                    "slug": mod.get("slug"),
+                    "updateAvailable": False,
+                    "error": f"Couldn't check (HTTP {resp.status_code})",
+                })
+                continue
+
+            date_modified = None
+            blocks = re.findall(
+                r'<script[^>]*type="application/ld\+json"[^>]*>(.*?)</script>',
+                resp.text,
+                re.S,
+            )
+            for block in blocks:
+                if date_modified is not None:
+                    break
+                try:
+                    parsed = json.loads(block)
+                except (json.JSONDecodeError, TypeError):
+                    continue
+                graph = parsed.get("@graph") if isinstance(parsed, dict) else None
+                items = parsed if isinstance(parsed, list) else [parsed] + (graph if isinstance(graph, list) else [])
+                for item in items:
+                    if not isinstance(item, dict):
+                        continue
+                    dm = item.get("dateModified")
+                    if dm:
+                        date_modified = dm
+                        break
+
+            if not date_modified or not mod.get("installedAt"):
+                results.append({
+                    "slug": mod.get("slug"),
+                    "updateAvailable": False,
+                    "error": "Couldn't check (no date on the page)",
+                })
+                continue
+
+            try:
+                updated = _parse_when(date_modified) > _parse_when(mod["installedAt"])
+            except Exception as e:
+                results.append({
+                    "slug": mod.get("slug"),
+                    "updateAvailable": False,
+                    "error": "Couldn't check (" + type(e).__name__ + ")",
+                })
+                continue
+
+            results.append({
+                "slug": mod.get("slug"),
+                "updateAvailable": updated,
+                "dateModified": date_modified,
+            })
+
+        return results
 
 
 INSTALLED_HTML = """<!DOCTYPE html>
@@ -405,6 +498,18 @@ h1 {
     font-size: 12px;
     margin-top: 8px;
 }
+.update-line {
+    font-size: 12px;
+    color: #a09b8c;
+    margin-top: 8px;
+}
+.update-line.has-update {
+    color: #c8aa6e;
+    font-weight: bold;
+}
+.update-line .open-btn {
+    margin-left: 8px;
+}
 </style>
 </head>
 <body>
@@ -428,11 +533,11 @@ function setup() {
             return;
         }
         var list = document.getElementById("modsList");
-        for (var i = 0; i < mods.length; i++) {
-            var mod = mods[i];
+        mods.forEach(function(mod) {
             var row = document.createElement("div");
             row.className = "mod-row";
             row.id = mod.slug || "";
+            row.setAttribute("data-page-url", mod.pageUrl || "");
 
             var name = document.createElement("div");
             name.className = "mod-name";
@@ -477,11 +582,57 @@ function setup() {
             }
 
             list.appendChild(row);
-        }
+        });
     }).catch(function(err) {
         document.getElementById("status").textContent = err;
     });
 }
+
+document.getElementById("checkBtn").addEventListener("click", function() {
+    var btn = document.getElementById("checkBtn");
+    var status = document.getElementById("status");
+    btn.disabled = true;
+    status.textContent = "Checking for updates...";
+    var oldLines = document.querySelectorAll(".update-line");
+    for (var i = 0; i < oldLines.length; i++) {
+        oldLines[i].parentNode.removeChild(oldLines[i]);
+    }
+    pywebview.api.check_updates().then(function(results) {
+        var n = 0;
+        results.forEach(function(result) {
+            var row = document.getElementById(result.slug);
+            if (!row) return;
+            var line = document.createElement("div");
+            line.className = "update-line";
+            if (result.updateAvailable) {
+                line.className += " has-update";
+                line.textContent = "Update available";
+                var updateBtn = document.createElement("button");
+                updateBtn.className = "open-btn";
+                updateBtn.textContent = "Update";
+                updateBtn.addEventListener("click", function() {
+                    pywebview.api.open_page(row.getAttribute("data-page-url"));
+                });
+                line.appendChild(updateBtn);
+                n++;
+            } else if (result.error) {
+                line.textContent = result.error;
+            } else {
+                line.textContent = "Up to date";
+            }
+            row.appendChild(line);
+        });
+        if (n > 0) {
+            status.textContent = n + " update(s) available";
+        } else {
+            status.textContent = "All up to date";
+        }
+        btn.disabled = false;
+    }).catch(function(err) {
+        status.textContent = "Couldn't check: " + err;
+        btn.disabled = false;
+    });
+});
 
 if (window.pywebview && window.pywebview.api && window.pywebview.api.load) {
     setup();
