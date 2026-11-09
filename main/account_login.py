@@ -340,7 +340,7 @@ def _league_loaded(timeout: float = 45.0) -> bool:
 
     def loaded() -> bool:
         if not _league_client_running():
-            # A new account's League closes and reopens itself after the first sign-in (Nov 9): wait for it to come back
+            # The user may close an "unknown player" League and press Play again (Nov 9): watch the new one too
             return not _wait(_league_client_running, 15)
         try:
             lcu = LCU()
