@@ -27,5 +27,8 @@ Download one: the Install mod window must show the mod's name with "Other mod" p
 If anything goes wrong: tray > Open Logs folder. The account window's log is `account_window_*.log`;
 the store's is `mod_store_*.log` (never contains the signed download links).
 
-Known, not fixed yet: the store's "LTK Manager: checked" does not really check (LTK Manager 1.33.0 doesn't know the
-check command). Planned: a small built-in checker using LTK Manager's own rules, without opening LTK Manager.
+## 5. Mod store: the built-in check
+Install any mod from the store. LTK Manager must NOT open at any point (before, it started twice per install),
+and the install should be noticeably faster. The status bar ends with the verdict, e.g. "LTK Manager: healthy".
+Talon Mahoraga and Coven Qiyana come out "repairable" (type mismatches from a patch): they are kept, because
+this check does not repair yet.
