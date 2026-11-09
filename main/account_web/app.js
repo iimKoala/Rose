@@ -165,12 +165,12 @@ function closeForm() {
 }
 
 async function saveAccount(values) {
-  if (window.pywebview && window.pywebview.api && location.protocol !== "file:" && location.search.indexOf("fake") === -1) {
+  if (inWindow()) {
     var r = await window.pywebview.api.save_account(editingId || "", values.username, values.password, values.region, values.note);
     if (!r.ok) { document.getElementById("form-error").textContent = r.error; return; }
   }
   closeForm();
-  if (window.pywebview && window.pywebview.api && location.protocol !== "file:" && location.search.indexOf("fake") === -1) { loadAccounts(); }
+  if (inWindow()) { loadAccounts(); }
 }
 
 function findAccountById(id) {
@@ -227,8 +227,9 @@ function applyFilters(animate) {
   document.getElementById("account-count").textContent = filtered.length + " of " + allAccounts.length + " accounts";
 }
 
+function fakeMode() { return location.protocol === "file:" || location.search.indexOf("fake") !== -1; }
 function inWindow() {
-  return !!(window.pywebview && window.pywebview.api) && location.protocol !== "file:" && location.search.indexOf("fake") === -1;
+  return !!(window.pywebview && window.pywebview.api) && !fakeMode();
 }
 function showToast(text, isError) {
   var t = document.getElementById("toast");
@@ -309,7 +310,7 @@ function render(accounts) {
 document.addEventListener("DOMContentLoaded", function() {
   gsap.registerPlugin(Flip);
   function startPage() {
-    if (location.protocol === "file:" || location.search.indexOf("fake") !== -1) {
+    if (fakeMode()) {
       render(window.FAKE_ACCOUNTS || []);
     } else if (window.pywebview && window.pywebview.api && window.pywebview.api.list_accounts) {
       loadAccounts();
@@ -318,7 +319,7 @@ document.addEventListener("DOMContentLoaded", function() {
     }
   }
   startPage();
-  window.addEventListener("focus", function () { if (window.pywebview && window.pywebview.api && location.protocol !== "file:" && location.search.indexOf("fake") === -1) loadAccounts(); });
+  window.addEventListener("focus", function () { if (inWindow()) loadAccounts(); });
   document.getElementById("search").addEventListener("input", function() { applyFilters(true); });
   document.getElementById("region").addEventListener("change", function() { applyFilters(true); });
   document.getElementById("sort").addEventListener("change", function() { applyFilters(true); });
@@ -353,7 +354,7 @@ document.addEventListener("DOMContentLoaded", function() {
     removingId = null;
     document.getElementById("confirm-box").classList.remove("open");
     var cardEl = cardEls.get(id);
-    if (location.protocol === "file:" || location.search.indexOf("fake") !== -1) {
+    if (fakeMode()) {
       if (cardEl) {
         gsap.to(cardEl, { opacity: 0, scale: 0.9, duration: 0.25, onComplete: function() {
           for (var i = 0; i < allAccounts.length; i++) {
@@ -402,16 +403,9 @@ document.addEventListener("DOMContentLoaded", function() {
         if (allAccounts[i].id === accId) { acc = allAccounts[i]; break; }
       }
       if (!acc) return;
-      if (location.protocol === "file:" || location.search.indexOf("fake") !== -1) {
+      if (fakeMode()) {
         showLogin(acc);
-        var steps = [
-          "Closing League...",
-          "Starting the Riot Client",
-          "Signing out of the Riot Client",
-          "Filling in the sign-in",
-          "Waiting for the sign-in (finish any two-factor prompt in the Riot Client)...",
-          "Starting League"
-        ];
+        var steps = LOGIN_STEPS;
         for (var s = 0; s < steps.length; s++) {
           (function(idx) {
             setTimeout(function() { setStep(steps[idx]); }, (idx + 1) * 1500);
@@ -429,7 +423,7 @@ document.addEventListener("DOMContentLoaded", function() {
   });
   document.getElementById("login-close").addEventListener("click", function() {
     hideLogin();
-    if (window.pywebview && window.pywebview.api && location.protocol !== "file:" && location.search.indexOf("fake") === -1) loadAccounts();
+    if (inWindow()) loadAccounts();
   });
   document.getElementById("btn-min").addEventListener("click", function() { if (window.pywebview) window.pywebview.api.minimize(); });
   document.getElementById("btn-max").addEventListener("click", function() { if (window.pywebview) window.pywebview.api.toggle_maximize(); });

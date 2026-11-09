@@ -328,6 +328,12 @@ def _redact(uri: str) -> str:
         return "<unparseable>"
 
 
+def _is_runeforge(url: str) -> bool:
+    """True only for https://runeforge.dev or an https subdomain of it (the one place this check lives)"""
+    p = urlparse(url or "")
+    return p.scheme == "https" and bool(p.hostname) and (p.hostname == "runeforge.dev" or p.hostname.endswith(".runeforge.dev"))
+
+
 def _parse_when(text: str) -> datetime:
     text = text.strip()
     if text.endswith("Z"):
@@ -371,8 +377,7 @@ class _InstalledApi:
             return {"success": False, "error": str(e)}
 
     def open_page(self, url):
-        parsed = urlparse(url)
-        if parsed.scheme == "https" and parsed.hostname and (parsed.hostname == "runeforge.dev" or parsed.hostname.endswith(".runeforge.dev")):
+        if _is_runeforge(url):
             self.store.window.load_url(url)
             return True
         return False
@@ -719,7 +724,7 @@ class ModStore:
         uri = args.Uri
         origin = args.InitiatingOrigin
         if uri.startswith("ltk://install"):
-            if origin == "https://runeforge.dev" or origin.startswith("https://") and origin.endswith(".runeforge.dev"):
+            if _is_runeforge(origin):
                 self._handle_install_link(uri, origin)
             else:
                 log.info(f"[ModStore] Blocked an external app link: {_redact(uri)} from {_redact(origin)}")
@@ -741,8 +746,7 @@ class ModStore:
             log.info(f"[ModStore] NavigationStarting on {_redact(self.core.Source)}: Uri={_redact(args.Uri)}")
 
     def _handle_install_link(self, uri, origin):
-        p = urlparse(origin)
-        if not (uri.startswith("ltk://install") and p.scheme == "https" and (p.hostname == "runeforge.dev" or p.hostname and p.hostname.endswith(".runeforge.dev"))):
+        if not (uri.startswith("ltk://install") and _is_runeforge(origin)):
             log.info(f"[ModStore] Blocked install link: {_redact(uri)} from {_redact(origin)}")
             threading.Thread(target=self.show_status, args=("That install link isn't from RuneForge, so Rose didn't use it",), daemon=True).start()
             return
@@ -751,9 +755,7 @@ class ModStore:
         url = qs.get("url", [""])[0]
         name = qs.get("name", [""])[0]
         author = qs.get("author", [""])[0]
-        source = qs.get("source", [""])[0]
-        host = urlparse(url).netloc
-        if url.startswith("https") and (host == "runeforge.dev" or host.endswith(".runeforge.dev")):
+        if _is_runeforge(url):
             page_url = self.core.Source
             parts = urlparse(page_url).path.strip("/").split("/")
             slug = parts[1] if len(parts) > 1 and parts[0] == "mods" else ""
@@ -923,8 +925,7 @@ class ModStore:
             self.show_status("Not installed: " + str(result.get("error")))
 
     def _on_download_starting(self, sender, args):
-        p = urlparse(self.core.Source)
-        is_runeforge = p.scheme == "https" and p.hostname and (p.hostname == "runeforge.dev" or p.hostname.endswith(".runeforge.dev"))
+        is_runeforge = _is_runeforge(self.core.Source)
         if not is_runeforge:
             log.info(f"[ModStore] DownloadStarting on {_redact(self.core.Source)}: Uri={_redact(args.DownloadOperation.Uri)}, ResultFilePath={Path(args.ResultFilePath).name}")
             return

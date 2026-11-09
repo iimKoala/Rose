@@ -663,35 +663,6 @@ class AccountSwitchingGUI:
             else:
                 self.status_label.configure(text="No active account selected")
 
-    def _format_account_display(self, account: Account) -> str:
-        """Format account for display in listbox"""
-        parts = [account_label(account)]
-
-        # Region
-        if account.region:
-            parts.append(f"({account.region})")
-
-        if not account.riot_id:
-            parts.append("- sign in once to fill in Riot ID and rank")
-        elif account.tier:
-            parts.append(f"{account.tier} {account.division} {account.lp} LP".replace("  ", " "))
-        else:
-            parts.append("Unranked")
-
-        # Level
-        if account.level > 0:
-            parts.append(f"Lvl {account.level}")
-
-        # Note
-        if account.note:
-            parts.append(f"[{account.note}]")
-
-        # Active indicator
-        if account.is_active:
-            parts.append(" ⭐")
-
-        return " ".join(parts)
-
     def _selected_account(self) -> Optional[Account]:
         """The account selected in the list, if any"""
         for account in self._shown_accounts:
@@ -708,10 +679,6 @@ class AccountSwitchingGUI:
         self.edit_btn.configure(state=state)
         if account:
             self.status_label.configure(text=f"Selected: {account_label(account)}")
-
-    def _on_account_double_click(self, event=None) -> None:
-        """Handle double-click on account"""
-        self._on_switch_account()
 
     def _on_switch_account(self) -> None:
         """Sign the Riot Client in to the selected account and start League"""

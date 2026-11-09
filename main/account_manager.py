@@ -274,28 +274,12 @@ class AccountManager:
             account.login_error = error
             self._save_accounts()
 
-    def switch_account(self, account_id: str) -> bool:
-        """Switch to a different account (marks it active; the real sign-in is the Log In button)"""
-        log.info(f"[AccountManager] Switching to account {account_id}")
-        return self.set_active_account(account_id)
-
     def get_account_count(self) -> int:
         """Get the number of stored accounts"""
         with self._lock:
             self._reload_if_changed()
             return len(self.accounts)
 
-    def clear_all_accounts(self) -> None:
-        """Remove all stored accounts and their passwords"""
-        with self._lock:
-            self._reload_if_changed()
-            ids = list(self.accounts)
-            self.accounts.clear()
-            self.active_account_id = None
-            self._save_accounts()
-        for account_id in ids:
-            delete_password(account_id)
-        log.info("[AccountManager] Cleared all accounts")
 
 
 # Global instance

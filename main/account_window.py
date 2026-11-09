@@ -58,7 +58,8 @@ class Api:
             return {"ok": False, "error": "An account with that login username is already saved"}
         renamed = account is not None and account.username.lower() != username.lower()
         if account is not None:
-            manager.update_account(account.id, username, region, note)
+            if not manager.update_account(account.id, username, region, note):
+                return {"ok": False, "error": "That account was changed or removed in the meantime. Close the form and try again."}
             saved = account
         else:
             saved = manager.add_account(username, region=region, note=note)

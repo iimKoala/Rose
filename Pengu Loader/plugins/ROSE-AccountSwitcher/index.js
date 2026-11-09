@@ -96,26 +96,6 @@
     return email.charAt(0).toUpperCase();
   }
 
-  // Format last login date
-  function formatLastLogin(dateStr) {
-    if (!dateStr || dateStr === "Never") return "Never";
-    try {
-      const date = new Date(dateStr);
-      const now = new Date();
-      const diffMs = now - date;
-      const diffMins = Math.floor(diffMs / 60000);
-      if (diffMins < 1) return "Just now";
-      if (diffMins < 60) return `${diffMins}m ago`;
-      const diffHours = Math.floor(diffMins / 60);
-      if (diffHours < 24) return `${diffHours}h ago`;
-      const diffDays = Math.floor(diffHours / 24);
-      if (diffDays < 7) return `${diffDays}d ago`;
-      return date.toLocaleDateString();
-    } catch {
-      return "Unknown";
-    }
-  }
-
   // Create the navigation icon in the client nav bar
   function createNavIcon() {
     const navItem = document.getElementById(NAV_ITEM_ID);
