@@ -8,6 +8,7 @@ window (pywinauto). It breaks if Riot changes that window, and it can't answer
 two-factor prompts: the user finishes those in the Riot Client.
 """
 
+import ctypes
 import json
 import os
 import subprocess
@@ -33,6 +34,9 @@ RIOT_CLIENT_LOCKFILE = Path(os.environ.get("LOCALAPPDATA", "")) / "Riot Games" /
 RIOT_CLIENT_INSTALLS = Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData")) / "Riot Games" / "RiotClientInstalls.json"
 RIOT_CLIENT_FALLBACK = Path(r"C:\Riot Games\Riot Client\RiotClientServices.exe")
 LAUNCH_LEAGUE_ARGS = ["--launch-product=league_of_legends", "--launch-patchline=live"]
+LAUNCH_LEAGUE_PATH = "/product-launcher/v1/products/league_of_legends/patchlines/live"  # the Play button
+ELIGIBILITY_PATH = LAUNCH_LEAGUE_PATH + "/eligibility"  # 2xx once League can launch for the signed-in player
+LEAGUE_SIGN_IN_PATH = "/rso-auth/v2/authorizations/lol"  # League's own sign-in in the Riot Client (clientId lol)
 
 _switch_lock = threading.Lock()  # one switch at a time
 
@@ -75,15 +79,110 @@ def _signed_in() -> bool:
     return response is not None and response.status_code == 200
 
 
+def _signed_in_account() -> Optional[tuple[str, str]]:
+    """(login username, Riot ID) the Riot Client is signed in as, or None if signed out or not ready"""
+    if not _signed_in():
+        return None
+    response = _rc_request("GET", "/riot-client-auth/v1/userinfo")
+    if response is None or not response.ok:
+        return None
+    try:
+        info = response.json()
+    except ValueError:
+        return None
+    acct = info.get("acct") or {}
+    riot_id = f"{acct['game_name']}#{acct.get('tag_line', '')}" if acct.get("game_name") else ""
+    return info.get("preferred_username") or "", riot_id
+
+
+def _is_signed_in_as(account) -> bool:
+    """True if the Riot Client is signed in to this saved account (login username or Riot ID matches)"""
+    signed = _signed_in_account()
+    if not signed:
+        return False
+    username, riot_id = signed
+    return bool((username and username.lower() == (account.username or "").lower())
+                or (riot_id and account.riot_id and riot_id.lower() == account.riot_id.lower()))
+
+
+def _signed_in_puuid() -> str:
+    """The player (puuid) the Riot Client is signed in as, or "" if unknown"""
+    session = _rc_request("GET", "/player-session-lifecycle/v1/session")
+    try:
+        return (session.json().get("puuid") or "") if session is not None and session.ok else ""
+    except ValueError:
+        return ""
+
+
+def _forget_league_sign_in() -> None:
+    """Delete League's own sign-in so the next League signs in as the Riot Client's player.
+
+    Only while League is closed: a running League would be signed out.
+    """
+    if _league_client_running():
+        return
+    response = _rc_request("DELETE", LEAGUE_SIGN_IN_PATH)
+    log.info(f"[AccountLogin] Cleared League's old sign-in: {response.status_code if response is not None else 'no response'}")
+
+
+def _auth_state() -> dict:
+    """The Riot Client's sign-in screen: type, error, retryAfter, timestamp only (never tokens); {} if unknown"""
+    response = _rc_request("GET", "/rso-authenticator/v1/authentication")
+    try:
+        body = response.json() if response is not None and response.ok else {}
+    except ValueError:
+        return {}
+    if not isinstance(body, dict):
+        return {}
+    return {key: body.get(key) for key in ("type", "error", "retryAfter", "timestamp")}
+
+
+def _sign_in_problem(before: dict) -> Optional[str]:
+    """A message if the Riot Client refused this sign-in, else None (keep waiting).
+
+    Riot has answered once the timestamp changes. Seen live on Nov 9 (Riot Client v142): a wrong username or
+    password gives type "auth" (back on the sign-in form) with an EMPTY error and a new timestamp; the reason
+    is only on screen. Two-factor is type "multifactor": keep waiting.
+    shortcut: rate_limited and auth_failure come from RiotGamesApi.dll, not seen live; a captcha puzzle might also look like this, check if a user reports it.
+    """
+    state = _auth_state()
+    if not state or state.get("timestamp") == before.get("timestamp"):
+        return None  # Riot hasn't answered this sign-in yet
+    error = state.get("error") or ""
+    if error == "rate_limited":
+        wait = state.get("retryAfter")
+        return "Riot says there were too many sign-in attempts. " + (f"Try again in {wait} seconds." if isinstance(wait, int) else "Wait a few minutes.")
+    if error == "auth_failure" or (not error and state.get("type") == "auth"):
+        return "Wrong username or password for this account. Edit it in Rose's account window."
+    return None
+
+
 def _sign_out() -> None:
-    """Sign the Riot Client out, as its own Sign Out does, and drop the saved login so it can't sign back in"""
-    for path in (
-        "/player-session-lifecycle/v1/session",  # end the signed-in session
-        "/rso-auth/v1/authorization",  # forget the sign-in tokens
-        "/rso-auth/v1/session",  # remove "stay signed in"
+    """Sign the Riot Client out, as its own Sign Out does"""
+    for path, timeout in (
+        # Ends the session, "stay signed in" included; it can take several seconds to answer.
+        # If it doesn't finish, "stay signed in" signs the old account straight back in.
+        ("/player-session-lifecycle/v1/session", 20.0),
+        ("/rso-auth/v1/authorization", 5.0),  # forget the sign-in tokens
+        ("/rso-auth/v1/session", 5.0),  # drop the login session (404 when there is none)
+        # League's own sign-in survives the three above, and a new League reuses it (Nov 9: Riot Client on yuumi, League on Ned)
+        (LEAGUE_SIGN_IN_PATH, 5.0),
     ):
-        response = _rc_request("DELETE", path)
+        response = _rc_request("DELETE", path, timeout=timeout)
+        if response is None:  # the client sometimes drops the connection mid-sign-out: ask once more
+            time.sleep(1.0)
+            response = _rc_request("DELETE", path, timeout=timeout)
         log.info(f"[AccountLogin] Sign-out {path}: {response.status_code if response is not None else 'no response'}")
+
+
+def _sign_out_and_stay_out() -> bool:
+    """Sign out, and once more if "stay signed in" signs the old account straight back in"""
+    for _ in range(2):
+        _sign_out()
+        if _wait(lambda: not _signed_in(), 20) and not _wait(_signed_in, 3):
+            return True
+        log.info("[AccountLogin] The Riot Client signed itself back in; signing out again")
+    return False
 
 
 def _wait(condition: Callable[[], bool], timeout: float, interval: float = 1.0) -> bool:
@@ -110,6 +209,12 @@ def game_in_progress() -> bool:
 
 def _close_league_client(timeout: float = 20.0) -> None:
     procs = [p for p in psutil.process_iter(["name"]) if p.info["name"] in LEAGUE_CLIENT_PROCESSES]
+    if procs:
+        # Close League the way the Riot Client does, so its launch session ends too. A League that is only
+        # killed leaves the Riot Client thinking it's still "already launched".
+        response = _rc_request("DELETE", LAUNCH_LEAGUE_PATH, timeout=10.0)
+        log.info(f"[AccountLogin] Close League request: {response.status_code if response is not None else 'no response'}")
+        _, procs = psutil.wait_procs(procs, timeout=15)
     for proc in procs:
         try:
             proc.terminate()
@@ -148,19 +253,126 @@ def _league_client_running() -> bool:
     return any(p.info["name"] in LEAGUE_CLIENT_PROCESSES for p in psutil.process_iter(["name"]))
 
 
-def _launch_league(timeout: float = 90.0) -> bool:
-    """Press Play: ask the Riot Client to start League (like the desktop shortcut), retrying until it starts.
+def _press_play() -> bool:
+    """Ask the Riot Client to start League through its local API, as its Play button does.
 
-    Right after a sign-in the Riot Client ignores the request, so wait a moment and check it took.
+    True if the request was taken: 2xx, or 423 "already_launched" (a launch is under way).
     """
-    time.sleep(3.0)
+    response = _rc_request("POST", LAUNCH_LEAGUE_PATH, timeout=15.0)  # can be slow right after a sign-in
+    if response is None:
+        return False
+    log.info(f"[AccountLogin] Play request: {response.status_code}")
+    return response.ok or response.status_code == 423
+
+
+def _launch_league(timeout: float = 90.0) -> bool:
+    """Press Play and wait for League, retrying until it starts.
+
+    Right after a sign-in the Riot Client may not take the request yet, so retry every few seconds.
+    The command-line launch (like the desktop shortcut) is the fallback; it is often ignored after a sign-in.
+    """
     deadline = time.monotonic() + timeout
+    attempt = 0
     while time.monotonic() < deadline:
-        _start_riot_client(*LAUNCH_LEAGUE_ARGS)
-        if _wait(_league_client_running, 20):
+        attempt += 1
+        if _press_play():
+            if _wait(_league_client_running, 20):
+                return True
+        elif attempt % 5 == 0:
+            _start_riot_client(*LAUNCH_LEAGUE_ARGS)
+        if _wait(_league_client_running, 3):
             return True
         log.info("[AccountLogin] League didn't start yet; asking the Riot Client again")
     return False
+
+
+def _ready_to_play(account) -> bool:
+    """The Riot Client has finished the sign-in: right account, nothing pending, League eligible to launch"""
+    if not _is_signed_in_as(account):
+        return False
+    session = _rc_request("GET", "/player-session-lifecycle/v1/session")
+    try:
+        if session is None or not session.ok or session.json().get("actionRequired"):
+            return False
+    except ValueError:
+        return False
+    eligibility = _rc_request("GET", ELIGIBILITY_PATH)
+    return eligibility is not None and eligibility.ok
+
+
+def _wait_ready_to_play(account, timeout: float = 60.0) -> bool:
+    """Wait until the sign-in has settled: _ready_to_play for 3 checks in a row (about 3 s).
+
+    Pressing Play while it's still settling starts League without the player's credentials
+    ("unknown player" / "unexpected error").
+    """
+    streak = [0]
+
+    def settled() -> bool:
+        streak[0] = streak[0] + 1 if _ready_to_play(account) else 0
+        return streak[0] >= 3
+
+    return _wait(settled, timeout)
+
+
+def _not_ready_reason() -> str:
+    """Why the Riot Client won't launch League yet, for the log (e.g. eula_not_accepted)"""
+    eligibility = _rc_request("GET", ELIGIBILITY_PATH)
+    if eligibility is None:
+        return "no answer"
+    if eligibility.ok:
+        return "still signing in"
+    try:
+        return eligibility.json().get("errorCode") or f"error {eligibility.status_code}"
+    except ValueError:
+        return f"error {eligibility.status_code}"
+
+
+def _league_loaded(timeout: float = 45.0) -> bool:
+    """True once League shows the Riot Client's player, or if League was closed meanwhile (nothing to fix).
+
+    False if League keeps running without one ("unknown player" / "unexpected error"), or shows a different
+    player: an old League sign-in the Riot Client kept (Nov 9: Riot Client on yuumi, League on Ned).
+    45 s: League shows the player within about 10 s; on Nov 9 a user gave up on "unknown player" after about 50 s.
+    """
+    from lcu.core.client import LCU
+    wrong_player = []
+
+    def loaded() -> bool:
+        if not _league_client_running():
+            # A new account's League closes and reopens itself after the first sign-in (Nov 9): wait for it to come back
+            return not _wait(_league_client_running, 15)
+        try:
+            lcu = LCU()
+            summoner = lcu.get("/lol-summoner/v1/current-summoner", timeout=3.0) if lcu.ok else None
+        except Exception:
+            return False
+        if not (summoner and (summoner.get("gameName") or summoner.get("displayName"))):
+            return False
+        expected = _signed_in_puuid()
+        if expected and summoner.get("puuid") and summoner["puuid"] != expected:
+            log.warning("[AccountLogin] League opened as a different player than the Riot Client (an old League sign-in)")
+            wrong_player.append(True)  # stop waiting: this League won't change player by itself
+        return True
+
+    return _wait(loaded, timeout, interval=3.0) and not wrong_player
+
+
+def _start_league_for(account) -> tuple[bool, str]:
+    """Press Play once the sign-in has settled, then check League loaded the player; restart League once if not"""
+    for attempt in (1, 2):
+        if not _wait_ready_to_play(account):
+            # Unknown states shouldn't block Play: the loaded check below catches a League that fails
+            log.warning(f"[AccountLogin] Riot Client not ready to start League ({_not_ready_reason()}); trying anyway")
+        _forget_league_sign_in()
+        if not _launch_league():
+            return True, "Signed in, but League didn't start. Press Play in the Riot Client."
+        if _league_loaded():
+            return True, "Signed in. League is starting."
+        if attempt == 1:
+            log.warning("[AccountLogin] League didn't load the signed-in player; restarting League")
+            _close_league_client()
+    return True, "Signed in, but League couldn't load the account. Close League and press Play in the Riot Client."
 
 
 # ------------------------------------------------------------------ sign-in window
@@ -174,6 +386,32 @@ def _is_password_field(ctrl) -> bool:
         return bool(ctrl.element_info.element.CurrentIsPassword)
     except Exception:
         return False
+
+
+def _riot_client_window() -> int:
+    """Handle of the Riot Client's own window, shown or hidden; 0 if there is none.
+
+    Matched by process too, so a browser tab titled "Riot Client" never gets the login.
+    """
+    from pywinauto import Desktop
+    pids = {p.pid for p in psutil.process_iter(["name"]) if p.info["name"] == "Riot Client.exe"}
+    for window in Desktop(backend="win32").windows(title="Riot Client", class_name="Chrome_WidgetWin_1", visible_only=False):
+        if window.process_id() in pids:
+            return window.handle
+    return 0
+
+
+def _in_front(handle: int) -> bool:
+    return ctypes.windll.user32.GetForegroundWindow() == handle
+
+
+def _bring_to_front(handle: int) -> None:
+    """Show the Riot Client and put it in front: hidden or covered, it builds no sign-in fields (Nov 9)"""
+    user32 = ctypes.windll.user32
+    state = "hidden" if not user32.IsWindowVisible(handle) else "minimized" if user32.IsIconic(handle) else "behind other windows"
+    log.info(f"[AccountLogin] Bringing the Riot Client to the front (it was {state})")
+    user32.ShowWindow(handle, 9 if user32.IsIconic(handle) else 5)  # SW_RESTORE, else SW_SHOW
+    user32.SetForegroundWindow(handle)
 
 
 def fill_riot_login(username: str, password: str, timeout: float = 60.0) -> bool:
@@ -191,16 +429,18 @@ def fill_riot_login(username: str, password: str, timeout: float = 60.0) -> bool
         log.info("[AccountLogin] Looking for the Riot Client sign-in window")
         deadline = time.monotonic() + timeout
         next_status = time.monotonic() + 10
+        next_raise = 0.0
         while time.monotonic() < deadline:
             edits = []
             try:
-                window = Desktop(backend="uia").window(title_re=r"^Riot Client", control_type="Window")
-                if window.exists(timeout=0):
-                    # A minimized Riot Client shows no fields to UI Automation: bring it up first
-                    if window.is_minimized():
-                        window.restore()
+                handle = _riot_client_window()
+                if handle:
+                    # Hidden, minimized or covered, the Riot Client builds no sign-in fields: bring it up
+                    if not _in_front(handle) and time.monotonic() >= next_raise:
+                        _bring_to_front(handle)
+                        next_raise = time.monotonic() + 5  # at most every 5 s, so the user can still use other windows
                         time.sleep(1.0)
-                    edits = [e for e in window.descendants(control_type="Edit") if e.is_visible() and e.is_enabled()]
+                    edits = [e for e in Desktop(backend="uia").window(handle=handle).descendants(control_type="Edit") if e.is_visible() and e.is_enabled()]
                 password_fields = [e for e in edits if _is_password_field(e)]
                 username_fields = [e for e in edits if not _is_password_field(e)]
                 # Only type when both fields are there, so the password can't land anywhere else
@@ -208,8 +448,13 @@ def fill_riot_login(username: str, password: str, timeout: float = 60.0) -> bool
                     for field, text in ((username_fields[0], username), (password_fields[0], password)):
                         field.set_focus()
                         field.click_input()
+                        # Keys go to the window in front: never type the login anywhere but the Riot Client
+                        if not _in_front(handle):
+                            raise RuntimeError("the Riot Client is not in front")
                         send_keys("^a{BACKSPACE}")
                         send_keys(_escape_keys(text), with_spaces=True, pause=0.01)
+                    if not _in_front(handle):
+                        raise RuntimeError("the Riot Client is not in front")
                     send_keys("{ENTER}")
                     log.info("[AccountLogin] Filled in the Riot Client sign-in")
                     return True
@@ -217,7 +462,11 @@ def fill_riot_login(username: str, password: str, timeout: float = 60.0) -> bool
                 # Type name only: a typing error's message could quote the keys, i.e. the password
                 log.info(f"[AccountLogin] Sign-in window not ready: {type(e).__name__}")
             if time.monotonic() >= next_status:
-                log.info(f"[AccountLogin] Still waiting for the sign-in fields ({len(edits)} found)")
+                try:
+                    titles = [w.window_text() for w in Desktop(backend="uia").windows() if "riot" in w.window_text().lower()]
+                except Exception:
+                    titles = "?"
+                log.info(f"[AccountLogin] Still waiting for the sign-in fields ({len(edits)} found; Riot windows: {titles})")
                 next_status = time.monotonic() + 10
             time.sleep(1.0)
         log.warning("[AccountLogin] Riot Client sign-in fields not found")
@@ -250,6 +499,17 @@ def switch_to_account(account_id: str, progress: Callable[[str], None] = lambda 
         if game_in_progress():
             return False, "Can't switch accounts during a game"
 
+        # Already on this account: no need to sign out and in again. A League stuck on
+        # "unknown player" gets restarted, so switching to the same account also fixes that.
+        if _is_signed_in_as(account):
+            if _league_client_running():
+                if _league_loaded(timeout=10):
+                    return True, "Already signed in to this account."
+                progress("Closing League...")
+                _close_league_client()
+            progress("Starting League...")
+            return _start_league_for(account)
+
         progress("Closing League...")
         _close_league_client()
 
@@ -261,23 +521,45 @@ def switch_to_account(account_id: str, progress: Callable[[str], None] = lambda 
 
         if _signed_in():
             progress("Signing out of the Riot Client...")
-            _sign_out()
-            if not _wait(lambda: not _signed_in(), 20):
+            if not _sign_out_and_stay_out():
                 return False, "Couldn't sign out of the Riot Client"
+
+        # Bring the Riot Client window up: once League has started it can be hidden, with no sign-in fields to find
+        _start_riot_client()
 
         progress("Filling in the sign-in...")
         if not fill_riot_login(account.username, password):
             return False, "Couldn't fill in the sign-in. Please type it in the Riot Client."
+        before = _auth_state()  # right after Enter, before Riot answers: anything older isn't this sign-in's
 
         progress("Waiting for the sign-in (finish any two-factor prompt in the Riot Client)...")
-        if not _wait(_signed_in, 120):
-            return False, "Sign-in not finished. Check the Riot Client."
+        problem = []
 
+        def signed_in_or_refused() -> bool:
+            if _signed_in():
+                return True
+            message = _sign_in_problem(before)
+            if message and not _wait(_signed_in, 3):  # a sign-in that just went through can look like this for a moment
+                problem.append(message)
+            return bool(message)
+
+        if not _wait(signed_in_or_refused, 120):
+            return False, "Sign-in not finished. Check the Riot Client."
+        if problem:
+            log.warning(f"[AccountLogin] The Riot Client refused the sign-in ({_auth_state().get('error')})")
+            if "Wrong username or password" in problem[0]:
+                get_account_manager().set_login_error(account.id, "wrong_login")
+            return False, problem[0]
+        # Never press Play for the wrong account: "stay signed in" can bring the previous one back
+        if not _wait(lambda: _is_signed_in_as(account), 15):
+            other = (_signed_in_account() or ("", ""))[1] or "a different account"
+            log.warning(f"[AccountLogin] Signed in to {other}, not account {account.id}")
+            return False, f"The Riot Client signed in to {other} instead. Sign out in the Riot Client, then try again."
+
+        get_account_manager().set_login_error(account.id, "")  # this login works
         progress("Starting League...")
         log.info(f"[AccountLogin] Switched to account {account.id}")
-        if not _launch_league():
-            return True, "Signed in, but League didn't start. Press Play in the Riot Client."
-        return True, "Signed in. League is starting."
+        return _start_league_for(account)
     except Exception as e:
         log.error(f"[AccountLogin] Switch failed: {e}")
         return False, f"Switch failed: {e}"
