@@ -142,3 +142,6 @@ relay-worker/.wrangler/
 
 # Local test suites
 /test/
+
+# rose-mod-check build output (the .exe is copied to injection/tools)
+native/rose-mod-check/target/

@@ -365,7 +365,7 @@ class ModStorageService:
             if entry.name.endswith(".tmp") and entry.is_file():
                 safe_remove_entry(entry)
             elif entry.name.startswith(self.IMPORT_TEMP_PREFIX):
-                continue  # a folder repair's copy (OverlayManager._take_repaired_archive)
+                continue  # a folder copy an LTK Manager repair left (older Rose versions repaired there)
             elif entry.name.endswith(".old") and entry.is_dir():
                 name = entry.name[len(self.CONVERT_TEMP_PREFIX):-len(".old")]
                 original = parent / name
