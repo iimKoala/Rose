@@ -32,4 +32,6 @@ account panel: cards should slide in, removed accounts should stay removed.
    Rose, pick the new one once.
 
 If anything goes wrong: tray > Open Logs folder > send me the newest `mod_store_*.log` (it never contains the
-signed download links).
+signed download links). After a good install it also says which site the file came from ("Downloaded … from
+<host>"); tell me that host, so I can decide whether Rose should only accept downloads from it. If Install
+does nothing, the bar should now say why (e.g. "That install link isn't from RuneForge").
