@@ -888,6 +888,9 @@ class ModStore:
         if suffix in (".fantome", ".modpkg", ".zip"):
             from pengu.communication.mod_store_handlers import store_downloads_dir
             args.ResultFilePath = str(store_downloads_dir() / f"{uuid.uuid4().hex}{suffix}")
+            # pywebview's own handler ran first and cancelled every download (its ALLOW_DOWNLOADS is off;
+            # turning it on would show a Save As box). Rose takes this one, so undo that cancel.
+            args.Cancel = False
             log.info(f"[ModStore] DownloadStarting on {_redact(self.core.Source)}: {Path(args.ResultFilePath).name}")
         else:
             log.info(f"[ModStore] DownloadStarting on {_redact(self.core.Source)}: {Path(args.ResultFilePath).name} (suffix {suffix})")
