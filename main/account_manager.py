@@ -40,6 +40,7 @@ class Account:
     level: int = 0
     last_season: str = ""
     rank_updated: Optional[str] = None
+    login_error: str = ""  # "wrong_login" after the Riot Client refused this login; cleared by a sign-in that works or a new password
     # Metadata
     created_at: str = field(default_factory=lambda: datetime.now().isoformat())
     login_count: int = 0
@@ -262,6 +263,16 @@ class AccountManager:
             account.rank_updated = datetime.now().isoformat()
             self._save_accounts()
             return True
+
+    def set_login_error(self, account_id: str, error: str) -> None:
+        """Remember ("wrong_login") or clear ("") that the Riot Client refused this account's login"""
+        with self._lock:
+            self._reload_if_changed()
+            account = self.accounts.get(account_id)
+            if account is None or account.login_error == error:
+                return
+            account.login_error = error
+            self._save_accounts()
 
     def switch_account(self, account_id: str) -> bool:
         """Switch to a different account (marks it active; the real sign-in is the Log In button)"""

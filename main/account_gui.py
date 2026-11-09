@@ -798,13 +798,15 @@ class AccountSwitchingGUI:
         username_entry.focus_set()
 
         def on_save():
+            from main.account_import import password_problem, username_problem
             username = username_entry.get().strip()
             password = password_entry.get()
             region = region_combo.get().strip() or "NA"
             note = note_entry.get().strip()
 
-            if not username:
-                messagebox.showwarning("Warning", "Login username is required", parent=dialog)
+            problem = username_problem(username) or (password and password_problem(password))
+            if problem:
+                messagebox.showwarning("Warning", problem, parent=dialog)
                 return
             if not editing and not password:
                 messagebox.showwarning("Warning", "Password is required", parent=dialog)
@@ -814,6 +816,7 @@ class AccountSwitchingGUI:
                 messagebox.showwarning("Warning", "An account with that login username is already saved", parent=dialog)
                 return
 
+            renamed = account is not None and account.username.lower() != username.lower()
             if editing:
                 self.account_manager.update_account(account.id, username, region, note)
                 saved = account
@@ -821,6 +824,8 @@ class AccountSwitchingGUI:
                 saved = self.account_manager.add_account(username, region=region, note=note)
             if password:  # never written to accounts.json, only to Windows Credential Manager
                 set_password(saved.id, password)
+            if password or renamed:
+                self.account_manager.set_login_error(saved.id, "")
 
             dialog.destroy()
             self._load_accounts()

@@ -7,6 +7,7 @@ from pathlib import Path
 
 from main.account_login import switch_in_background
 from main.account_manager import get_account_manager
+from main.account_import import password_problem, username_problem
 from main.account_secrets import get_password, set_password
 import webview
 
@@ -22,6 +23,7 @@ class Api:
             "id": a.id, "riotId": a.riot_id, "username": a.username, "region": a.region,
             "tier": a.tier, "division": a.division, "lp": a.lp, "level": a.level, "note": a.note,
             "lastSeason": a.last_season, "isActive": a.is_active, "hasPassword": bool(get_password(a.id)),
+            "loginError": a.login_error,
         } for a in get_account_manager().get_all_accounts()]
 
     def minimize(self):
@@ -41,8 +43,10 @@ class Api:
         username = (username or "").strip()
         region = (region or "").strip() or "NA"
         note = (note or "").strip()
-        if not username:
-            return {"ok": False, "error": "Login username is required"}
+        if username_problem(username):
+            return {"ok": False, "error": username_problem(username)}
+        if password and password_problem(password):
+            return {"ok": False, "error": password_problem(password)}
         account = manager.get_account(account_id) if account_id else None
         if account_id and account is None:
             return {"ok": False, "error": "That account no longer exists"}
@@ -51,6 +55,7 @@ class Api:
         other = manager.find_by_username(username)
         if other and (account is None or other.id != account.id):
             return {"ok": False, "error": "An account with that login username is already saved"}
+        renamed = account is not None and account.username.lower() != username.lower()
         if account is not None:
             manager.update_account(account.id, username, region, note)
             saved = account
@@ -58,6 +63,8 @@ class Api:
             saved = manager.add_account(username, region=region, note=note)
         if password:
             set_password(saved.id, password)
+        if password or renamed:
+            manager.set_login_error(saved.id, "")
         return {"ok": True}
 
     def remove_account(self, account_id):

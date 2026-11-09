@@ -28,8 +28,11 @@ function cardHtml(account) {
   }
 
   let emblemHtml = "";
+  if (account.loginError === "wrong_login") {
+    emblemHtml += '<div class="card-warning">Wrong username or password: edit this account</div>';
+  }
   if (!isUnranked) {
-    emblemHtml =
+    emblemHtml +=
       '<img class="card-emblem" src="emblems/' +
       escapeHtml(tier.toLowerCase()) +
       '.png" alt="">';
@@ -297,7 +300,7 @@ document.addEventListener("DOMContentLoaded", function() {
   function startPage() {
     if (location.protocol === "file:" || location.search.indexOf("fake") !== -1) {
       render(window.FAKE_ACCOUNTS || []);
-    } else if (window.pywebview && window.pywebview.api) {
+    } else if (window.pywebview && window.pywebview.api && window.pywebview.api.list_accounts) {
       loadAccounts();
     } else {
       window.addEventListener("pywebviewready", function () { loadAccounts(); }, { once: true });

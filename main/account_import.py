@@ -20,6 +20,28 @@ USERNAME_LENGTH = (3, 24)
 PASSWORD_LENGTH = (6, 128)
 
 
+def username_problem(username: str) -> Optional[str]:
+    """Why this can't be a Riot login username, or None. Never contacts Riot: format only."""
+    if not username:
+        return "Login username is required"
+    if "#" in username:
+        return "That looks like a Riot ID (Name#TAG). Use the login username you type into the Riot Client"
+    if any(c.isspace() for c in username):
+        return "The login username can't contain spaces"
+    if any(sep in username for sep in SEPARATORS):
+        return "The login username can't contain : | ; , or tabs"
+    if not USERNAME_LENGTH[0] <= len(username) <= USERNAME_LENGTH[1]:
+        return f"The login username must be {USERNAME_LENGTH[0]}-{USERNAME_LENGTH[1]} characters"
+    return None
+
+
+def password_problem(password: str) -> Optional[str]:
+    """Why this can't be a Riot password, or None (format only; length like Import)"""
+    if not PASSWORD_LENGTH[0] <= len(password) <= PASSWORD_LENGTH[1]:
+        return f"The password must be {PASSWORD_LENGTH[0]}-{PASSWORD_LENGTH[1]} characters"
+    return None
+
+
 @dataclass
 class ParsedAccount:
     username: str
@@ -58,10 +80,8 @@ def parse_line(line: str, default_region: str = "NA") -> tuple[Optional[ParsedAc
 
     if not username:
         return None, "username is empty", ""
-    if not USERNAME_LENGTH[0] <= len(username) <= USERNAME_LENGTH[1]:
-        return None, f"username must be {USERNAME_LENGTH[0]}-{USERNAME_LENGTH[1]} characters", username
-    if any(c.isspace() for c in username):
-        return None, "username contains spaces", username
+    if username_problem(username):
+        return None, username_problem(username), username
     if not password:
         return None, "password is empty", username
     if not PASSWORD_LENGTH[0] <= len(password) <= PASSWORD_LENGTH[1]:
