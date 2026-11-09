@@ -7,6 +7,7 @@ import re
 import threading
 import time
 import uuid
+import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
@@ -160,6 +161,7 @@ button {
     <div id="championSection">
         <label for="championSelect">Champion:</label>
         <select id="championSelect"></select>
+        <div class="author" id="skinsHint"></div>
         <div id="skinsList" class="skins-list"></div>
     </div>
 
@@ -210,6 +212,16 @@ async function setup() {
         showCategorySection();
     }
 
+    if (init.lockChampion) {
+        // The mod file names its champion: the user only picks which skin it replaces
+        document.getElementById("radioChampion").closest("label").classList.add("hidden");
+        document.getElementById("radioOther").closest("label").classList.add("hidden");
+        championSelect.disabled = true;
+        const champ = init.champions.find(c => c.id === init.guessChampion);
+        document.getElementById("skinsHint").textContent =
+            "This mod is for " + (champ ? champ.name : "this champion") + ". Which skin should it replace?";
+    }
+
     document.getElementById("radioChampion").addEventListener("change", showChampionSection);
     document.getElementById("radioOther").addEventListener("change", showCategorySection);
     championSelect.addEventListener("change", loadSkins);
@@ -256,7 +268,8 @@ async function loadSkins() {
         input.type = "checkbox";
         input.value = String(skin.id);
         label.appendChild(input);
-        label.appendChild(document.createTextNode(" " + skin.name));
+        // A champion's base skin id is championId * 1000
+        label.appendChild(document.createTextNode(" " + (skin.id % 1000 === 0 ? "Default (" + skin.name + ")" : skin.name)));
         div.appendChild(label);
         skinsList.appendChild(div);
     }
@@ -323,6 +336,23 @@ def _parse_when(text: str) -> datetime:
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
     return dt
+
+
+def _mod_champion(file: Path, champions: list) -> int:
+    """The champion a skin mod is for, read from the mod file: its WAD is named after the champion's alias
+    (WAD/AurelionSol.wad.client, or a folder of that name). 0 if no WAD names one: a map, UI, sound or
+    voice-over mod (AurelionSol.en_US.wad.client is voice-over, not a skin), or not a zip (.modpkg)."""
+    aliases = {(c.get("alias") or "").lower(): c.get("id", 0) for c in champions if c.get("alias")}
+    try:
+        with zipfile.ZipFile(file) as z:
+            names = z.namelist()
+    except (OSError, zipfile.BadZipFile):
+        return 0
+    for name in names:
+        for part in name.replace("\\", "/").lower().split("/"):
+            if part.endswith(".wad.client") and part[: -len(".wad.client")] in aliases:
+                return aliases[part[: -len(".wad.client")]]
+    return 0
 
 
 class _InstalledApi:
@@ -772,6 +802,30 @@ class ModStore:
                 guess_category = value
                 break
 
+        # File first: LTK Manager checks it before the user is asked anything, and it names its champion
+        if info.get("url"):
+            self.show_status("Downloading " + name + "...")
+            try:
+                file = self.download_signed(info["url"])
+            except Exception as e:
+                msg = str(e) if isinstance(e, RuntimeError) else type(e).__name__
+                self.show_status("Download failed: " + msg)
+                return
+        else:
+            file = Path(info["file"])
+        self.show_status("Checking " + name + " with LTK Manager...")
+        try:
+            checked = self.request_rose("mod-store-check", {"file": str(file)}, timeout=300)
+        except Exception as e:
+            msg = str(e) if isinstance(e, RuntimeError) else type(e).__name__
+            self.show_status("Check failed: " + msg)
+            Path(file).unlink(missing_ok=True)
+            return
+        if not checked.get("success"):
+            self.show_status("Not installed: " + str(checked.get("error")))
+            Path(file).unlink(missing_ok=True)
+            return
+
         # 3) Champions
         champions = []
         error = None
@@ -785,8 +839,11 @@ class ModStore:
             champions = []
             error = str(e)
 
-        guess_champion = 0
-        if champions:
+        guess_champion = _mod_champion(file, champions)
+        lock_champion = bool(guess_champion)
+        if lock_champion:
+            guess_kind = "champion"
+        elif champions:
             # Whole words, longest name first: "Vi" must not match inside "Victorious Morgana"
             mod_name = name.lower()
             for champ in sorted(champions, key=lambda c: -len(c.get("name", ""))):
@@ -803,6 +860,7 @@ class ModStore:
             "author": info.get("author", ""),
             "guessKind": guess_kind,
             "guessChampion": guess_champion,
+            "lockChampion": lock_champion,
             "guessCategory": guess_category,
             "champions": champions,
             "categories": [{"value": v, "label": l} for v, l in CATEGORIES],
@@ -811,22 +869,9 @@ class ModStore:
 
         # 5) Cancellation
         if choice is None:
-            if info.get("file"):
-                Path(info["file"]).unlink(missing_ok=True)
+            Path(file).unlink(missing_ok=True)
             self.show_status("Install cancelled")
             return
-
-        # 6) File
-        if info.get("url"):
-            self.show_status("Downloading " + name + "...")
-            try:
-                file = self.download_signed(info["url"])
-            except Exception as e:
-                msg = str(e) if isinstance(e, RuntimeError) else type(e).__name__
-                self.show_status("Download failed: " + msg)
-                return
-        else:
-            file = Path(info["file"])
 
         # 7) releaseId
         release_id = ""

@@ -33,6 +33,7 @@ class ModStoreHandlersMixin:
             "mod-store-skins": self._handle_mod_store_skins,
             "mod-store-champions": self._handle_mod_store_champions,
             "mod-store-installed": self._handle_mod_store_installed,
+            "mod-store-check": self._handle_mod_store_check,
         }
         handler = routes.get(payload_type)
         if handler is None:
@@ -62,6 +63,35 @@ class ModStoreHandlersMixin:
             log.warning("Store download path refused: %s (bad suffix)", raw)
             return None
         return p
+
+    def _handle_mod_store_check(self, payload: dict) -> None:
+        """LTK Manager's check on a fresh store download, before the user is asked where it goes.
+
+        A mod LTK Manager would turn off is deleted and answered with the reason, so nobody picks a skin
+        for a mod that can't be played. "health" None: the check didn't run (champion select, a game,
+        LTK Manager missing); the install checks again anyway.
+        """
+        try:
+            file = self._store_download_path(payload.get("file"))
+            if file is None:
+                self._send_mod_store_response(payload, {"type": "mod-store-check-response", "success": False, "error": "Only files the mod store downloaded can be checked"})
+                return
+            injection_manager = getattr(self, "injection_manager", None)
+            overlay = getattr(getattr(injection_manager, "injector", None), "overlay_manager", None)
+            phase = getattr(getattr(self, "shared_state", None), "phase", None)
+            busy = phase in getattr(self, "_MOD_CHECK_BUSY_PHASES", ()) or bool(getattr(injection_manager, "_injection_in_progress", False))
+            result = overlay.check_mod(file, file.stem) if overlay is not None and not busy else None
+            if result and result.get("problems"):
+                from pengu.communication.message_handler import _rejected_import
+                error = _rejected_import({"fileName": file.name}, result)["error"]
+                file.unlink(missing_ok=True)
+                log.warning("Store download %s not kept: %s", file.name, error)
+                self._send_mod_store_response(payload, {"type": "mod-store-check-response", "success": False, "error": error})
+                return
+            self._send_mod_store_response(payload, {"type": "mod-store-check-response", "success": True, "health": result})
+        except Exception as e:
+            log.exception("mod-store-check failed")
+            self._send_mod_store_response(payload, {"type": "mod-store-check-response", "success": False, "error": str(e)})
 
     def _handle_mod_store_install(self, payload: dict) -> None:
         """Install a mod."""
@@ -172,7 +202,7 @@ class ModStoreHandlersMixin:
             if not data:
                 self._send_mod_store_response(payload, {"type": "mod-store-champions-response", "success": False, "error": "Failed to load champions"})
                 return
-            champions = [{"id": c["id"], "name": c["name"]} for c in data if c.get("id", 0) > 0]
+            champions = [{"id": c["id"], "name": c["name"], "alias": c.get("alias", "")} for c in data if c.get("id", 0) > 0]
             self._send_mod_store_response(payload, {"type": "mod-store-champions-response", "success": True, "champions": champions})
         except Exception as e:
             log.exception("mod-store-champions failed")

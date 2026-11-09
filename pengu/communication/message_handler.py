@@ -87,6 +87,7 @@ BACKGROUND_MESSAGE_TYPES = frozenset({
     "mod-store-installed",
     "mod-store-skins",
     "mod-store-champions",
+    "mod-store-check",
 })
 
 
