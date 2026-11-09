@@ -217,6 +217,16 @@ class TrayManager:
         except Exception as e:
             log.error(f"Failed to open account switcher: {e}")
 
+    def _on_mod_store(self, icon, item):
+        """Open the mod store window."""
+        log.info("Mod store requested from system tray")
+        try:
+            from main.account_gui import open_mod_store
+
+            open_mod_store()
+        except Exception as e:
+            log.error(f"Failed to open mod store: {e}")
+
     def _on_restart(self, icon, item):
         """Handle restart menu item click"""
         log.info("Restart requested from system tray")
@@ -318,6 +328,7 @@ class TrayManager:
             pystray.MenuItem(f"Rose v{APP_VERSION}", None, enabled=False),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Account Switcher", self._on_account_switcher),
+            pystray.MenuItem("Mod store", self._on_mod_store),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Open Mods Folder", self._on_open_mods),
             pystray.MenuItem(

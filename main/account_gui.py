@@ -4,6 +4,8 @@
 Account Switching GUI - Window for managing and switching between accounts
 """
 
+import subprocess
+import sys
 import threading
 import tkinter as tk
 import customtkinter as ctk
@@ -136,6 +138,19 @@ class AccountSwitchingGUI:
             command=self._on_add_account,
         )
         add_btn.pack(fill=tk.X, padx=12, pady=(16, 12))
+
+        store_btn = ctk.CTkButton(
+            self.sidebar,
+            text="MOD STORE",
+            fg_color="transparent",
+            border_width=1,
+            border_color=THEME["gold"],
+            text_color=THEME["gold"],
+            hover_color=THEME["border"],
+            height=36,
+            command=open_mod_store,
+        )
+        store_btn.pack(fill=tk.X, padx=12, pady=(0, 12))
 
         # Rank distribution label
         ttk.Label(
@@ -883,6 +898,24 @@ def show_account_switcher(parent: Optional[tk.Tk] = None) -> AccountSwitchingGUI
     _account_gui = AccountSwitchingGUI(parent)
     _account_gui.show()
     return _account_gui
+
+
+_store_proc = None
+
+
+def open_mod_store() -> None:
+    """Start the mod store window (python -m main.mod_store) unless it is already open."""
+    global _store_proc
+    if _store_proc is not None and _store_proc.poll() is None:
+        log.info("Mod store is already open")  # shortcut: does not bring it to the front; add that if it gets lost behind windows
+        return
+    rose_dir = Path(__file__).resolve().parent.parent
+    _store_proc = subprocess.Popen(
+        [sys.executable, "-m", "main.mod_store"],
+        cwd=str(rose_dir),
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    log.info("Mod store started")
 
 
 def open_account_switcher_thread(parent: Optional[tk.Tk] = None) -> None:
