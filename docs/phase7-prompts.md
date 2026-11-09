@@ -121,3 +121,13 @@ In Rose source, main/mod_store.py: "Check for updates" reads each installed mod'
 ```
 In Rose source: add "Mod store" to the tray menu (utils/integration/tray_manager.py, below "Account Switcher") and a "Mod store" button in the account window's sidebar (main/account_gui.py, below ADD ACCOUNT, same style). Both start the store with subprocess.Popen([sys.executable, "-m", "main.mod_store"], cwd=<Rose source folder>), unless one is already running (keep the Popen and check poll()). Change nothing else. Stop there.
 ```
+
+## What happened (Nov 8)
+
+- 78: Continue built the list. Fixes: file name worked out in Python (a JS regex lost its backslash inside the
+  Python string); mod names put in with DOM text, never innerHTML.
+- 79: split in two self-contained prompts (Python check, then the page). Fixes: RuneForge's JSON-LD keeps
+  dateModified inside "@graph"; odd JSON-LD shapes no longer stop the check; "Open page" and "Update" buttons each
+  open their own mod (a shared `var` in a loop made them all open the last one; use forEach).
+- 80: Continue added both buttons from exact code in the prompt. Fix: two tray lines got extra indentation.
+- Known limit: Update = Install again, which keeps both copies (see the home test list, decision 5).

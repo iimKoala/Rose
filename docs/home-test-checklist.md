@@ -1,0 +1,36 @@
+# When you're home: test list (Nov 8)
+
+About 20 minutes. Tell me what happens at each step (a photo is enough).
+
+## 1. Restart Rose
+1. Close the old "Switch Account" warning box (from 15:16) with OK.
+2. Tray > Restart (or start Rose as before). Accept the admin (UAC) prompt.
+
+## 2. Account switch (login fixes, not committed until you say it works)
+1. Account window > pick an account that isn't signed in (e.g. Ned) > Switch Account.
+2. Expected: Riot signs in as Ned, League starts on its own, and it's still Ned after Play.
+   No "unknown player" or "unexpected error"; if League shows one, Rose restarts League once by itself.
+3. Switch back to another account the same way.
+4. Works: tell me and I commit `main/account_login.py`. Doesn't: photo + the time it happened.
+
+## 3. League client panel animations (5B)
+Restart the League client once (or Ctrl+Shift+I in the client > Console > `location.reload()`), then open the
+account panel: cards should slide in, removed accounts should stay removed.
+
+## 4. Mod store (Phase 7)
+1. Tray > **Mod store** (or **MOD STORE** in the account window). RuneForge opens with a bar at the bottom:
+   Back, Home, Installed & updates.
+2. Open a **skin** mod and press **Install**. A small "Install mod" window asks which champion and skin
+   (pre-picked from the page). Choose, press Install. The bar should end with
+   "Installed <name> - LTK Manager: healthy" (or say what it fixed or why it refused).
+3. Open a **map / font / announcer** mod and press **Download** instead. Same window; pick the category.
+4. Press **Installed && updates**: both mods listed. Press **Check for updates**: each says "Up to date".
+5. In League, check the skin mod works in champ select as usual.
+
+If anything goes wrong: tray > Open Logs folder > send me the newest `mod_store_*.log` (it never contains the
+signed download links).
+
+## 5. One decision for you
+Updating a mod = pressing Install again on its page. Rose then keeps **both** copies ("Name" and "Name (2)").
+Should Update replace the old copy automatically (old one removed only after the new one passes LTK Manager's
+check), or keep both and let you delete the old one?

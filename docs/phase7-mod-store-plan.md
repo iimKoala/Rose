@@ -86,6 +86,11 @@ typing_extensions). Installed into Rose's .venv and pinned in requirements-run.t
 
 About 18 small Continue prompts. Each part is tested before the next, like Phases 4 and 5.
 
+**Status (Nov 8, evening):** 7B-7E built and committed (prompts 63-80, all written by Continue, checked and fixed
+here; tests in the commit messages). 7A's live press of Install/Download is still to do, see
+docs/home-test-checklist.md. The bar already uses Rose's dark/gold; the League font in the native bar was skipped
+(WinForms needs a private font collection for it, little gain).
+
 ## Decide before building
 
 1. OK to add pywebview and pythonnet to Rose's environment?
