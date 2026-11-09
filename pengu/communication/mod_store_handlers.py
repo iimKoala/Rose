@@ -8,6 +8,7 @@ Mixed into MessageHandler; kept separate so the mod store code stays in a small 
 import hashlib
 import json
 import logging
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -21,6 +22,18 @@ def store_downloads_dir() -> Path:
     d = get_user_data_dir() / "store-downloads"
     d.mkdir(parents=True, exist_ok=True)
     return d
+
+
+WINDOWS_RESERVED_NAMES = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
+
+
+def mod_file_name(name) -> str:
+    """The store's mod name as a safe Windows file name, without extension; "" if nothing usable is left"""
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', " ", str(name or ""))  # characters Windows refuses, folder separators included
+    name = " ".join(name.split()).strip(" .")
+    if not name or name.split(".")[0].upper() in WINDOWS_RESERVED_NAMES:
+        return ""
+    return name[:100].strip(" .")
 
 
 class ModStoreHandlersMixin:
@@ -104,6 +117,11 @@ class ModStoreHandlersMixin:
 
             kind = payload.get("kind")
             origin = dict(payload.get("origin") or {})
+            # RuneForge names the download by a file id: store the mod under its own name (Nov 9 request)
+            clean = mod_file_name(origin.get("name"))
+            named = path.with_name(clean + path.suffix)
+            if clean and not named.exists():
+                path = path.rename(named)
             errors = []
 
             if kind == "champion":

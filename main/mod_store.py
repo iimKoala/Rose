@@ -35,30 +35,32 @@ CATEGORIES = [
 ]
 
 
+# pywebview exposes every public attribute of a js_api object to the page, recursively: keep non-API attributes "_private"
+
 class _PickerApi:
     def __init__(self, store, init):
-        self.store = store
-        self.init = init
-        self.choice = None
-        self.done = threading.Event()
+        self._store = store
+        self._init = init
+        self._choice = None
+        self._done = threading.Event()
 
     def get_init(self):
-        return self.init
+        return self._init
 
     def get_skins(self, champion_id):
         try:
-            return self.store.request_rose(
+            return self._store.request_rose(
                 "mod-store-skins", {"championId": int(champion_id)}, timeout=15
             )
         except Exception as e:
             return {"success": False, "error": str(e)}
 
     def choose(self, choice):
-        self.choice = choice
-        self.done.set()
+        self._choice = choice
+        self._done.set()
 
     def cancel(self):
-        self.done.set()
+        self._done.set()
 
 
 PICKER_HTML = """<!DOCTYPE html>
@@ -372,14 +374,14 @@ def _mod_champion(file: Path, champions: list) -> int:
 
 class _InstalledApi:
     def __init__(self, store):
-        self.store = store
-        self.mods = []
+        self._store = store
+        self._mods = []
 
     def load(self):
         try:
-            r = self.store.request_rose("mod-store-installed", {}, timeout=30)
-            self.mods = r.get("mods", [])
-            for mod in self.mods:
+            r = self._store.request_rose("mod-store-installed", {}, timeout=30)
+            self._mods = r.get("mods", [])
+            for mod in self._mods:
                 mod["fileName"] = Path(mod.get("storedFile") or "").name
             return r
         except Exception as e:
@@ -387,7 +389,7 @@ class _InstalledApi:
 
     def open_page(self, url):
         if _is_runeforge(url):
-            self.store.window.load_url(url)
+            self._store.window.load_url(url)
             return True
         return False
 
@@ -396,7 +398,7 @@ class _InstalledApi:
 
         results = []
         first = True
-        for mod in self.mods:
+        for mod in self._mods:
             page_url = mod.get("pageUrl") or ""
             if not page_url.startswith("https://runeforge.dev/"):
                 continue
@@ -708,13 +710,13 @@ class ModStore:
     def ask_where(self, init):
         api = _PickerApi(self, init)
         window = webview.create_window("Rose - Install mod", html=PICKER_HTML, js_api=api, width=460, height=600, resizable=False)
-        window.events.closed += lambda: api.done.set()
-        api.done.wait()
+        window.events.closed += lambda: api._done.set()
+        api._done.wait()
         try:
             window.destroy()
         except Exception:
             pass
-        return api.choice
+        return api._choice
 
     def _before_show(self, window):
         window.native.webview.CoreWebView2InitializationCompleted += self._on_initialization_completed
