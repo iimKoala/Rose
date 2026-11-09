@@ -7,6 +7,7 @@ automatically when Rose sees that login signed in to the League client.
 """
 
 import json
+import shutil
 import threading
 import uuid
 from dataclasses import dataclass, field, asdict, fields
@@ -16,6 +17,7 @@ from typing import Optional
 
 from utils.core.logging import get_logger
 from utils.core.paths import get_user_data_dir
+from utils.core.atomic_file import atomic_write
 from .account_secrets import delete_password
 
 log = get_logger()
@@ -90,13 +92,20 @@ class AccountManager:
                 log.info("[AccountManager] No existing accounts found")
         except Exception as e:
             log.error(f"[AccountManager] Failed to load accounts: {e}")
+            try:
+                if self._storage_path.exists():
+                    backup = self._storage_path.parent / f"accounts.broken-{datetime.now():%Y%m%d-%H%M%S}.json"
+                    shutil.copy2(self._storage_path, backup)
+                    log.warning(f"[AccountManager] Backed up corrupted file to {backup}")
+            except Exception as copy_e:
+                log.error(f"[AccountManager] Failed to backup corrupted file: {copy_e}")
             self.accounts = {}
 
     def _save_accounts(self) -> None:
         """Save accounts to storage"""
         try:
             data = {acc_id: acc.to_dict() for acc_id, acc in self.accounts.items()}
-            with open(self._storage_path, 'w', encoding='utf-8') as f:
+            with atomic_write(self._storage_path, "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=2, ensure_ascii=False)
             log.debug(f"[AccountManager] Saved {len(self.accounts)} accounts")
         except Exception as e:

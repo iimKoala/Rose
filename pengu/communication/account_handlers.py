@@ -81,6 +81,11 @@ class AccountHandlersMixin:
                 self._send_account_response(payload, {"type": "account-switch-response", "success": False, "error": "Account not found"})
                 return
 
+            from main.account_secrets import get_password
+            if not get_password(account_id):
+                self._send_account_response(payload, {"type": "account-switch-response", "success": False, "error": "No saved password for this account. Add it in Rose's account window (Edit)."})
+                return
+
             from main.account_login import game_in_progress, switch_in_background
             if game_in_progress():
                 self._send_account_response(payload, {"type": "account-switch-response", "success": False, "error": "Can't switch accounts during a game"})

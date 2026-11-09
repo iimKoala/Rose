@@ -460,8 +460,8 @@
         log("info", "Switched to account: " + (account.riotId || account.id));
 
         // Refresh list and close panel after a brief delay
-        setTimeout(() => {
-          loadAccounts();
+        setTimeout(async () => {
+          await loadAccounts();
           const content = document.querySelector("#" + FLYOUT_ID + " .lc-flyout-content");
           if (content) renderContent(content);
 

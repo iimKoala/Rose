@@ -77,7 +77,11 @@ class ModStoreHandlersMixin:
             errors = []
 
             if kind == "champion":
-                champion_id = int(payload.get("championId") or 0)
+                try:
+                    champion_id = int(payload.get("championId"))
+                except (TypeError, ValueError):
+                    self._send_mod_store_response(payload, {"type": "mod-store-install-response", "success": False, "error": "Pick a champion first"})
+                    return
                 skin_ids = [int(s) for s in payload.get("skinIds") or []]
                 folder, manifest, mod_name = self.mod_storage.import_mod_file(champion_id, path, skin_ids)
                 item = {"fileName": path.name, "path": str(folder), "modName": mod_name, "targetManifest": str(manifest)}
@@ -137,7 +141,11 @@ class ModStoreHandlersMixin:
         """List available skins from the mod store."""
         from lcu.core.client import LCU
         try:
-            champion_id = payload.get("championId")
+            try:
+                champion_id = int(payload.get("championId"))
+            except (TypeError, ValueError):
+                self._send_mod_store_response(payload, {"type": "mod-store-skins-response", "success": False, "error": "Pick a champion first"})
+                return
             client = LCU()
             if not client.ok:
                 self._send_mod_store_response(payload, {"type": "mod-store-skins-response", "success": False, "error": "Open League to choose skins"})

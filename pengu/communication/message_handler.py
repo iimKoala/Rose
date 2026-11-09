@@ -82,6 +82,11 @@ BACKGROUND_MESSAGE_TYPES = frozenset({
     "delete-category-mods",
     "rename-champion-mod",
     "rename-category-mod",
+    # Mod store: imports, LTK checks and LCU lookups take seconds; off the bridge's event loop
+    "mod-store-install",
+    "mod-store-installed",
+    "mod-store-skins",
+    "mod-store-champions",
 })
 
 

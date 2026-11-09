@@ -714,6 +714,7 @@ class ModStore:
         p = urlparse(origin)
         if not (uri.startswith("ltk://install") and p.scheme == "https" and (p.hostname == "runeforge.dev" or p.hostname and p.hostname.endswith(".runeforge.dev"))):
             log.info(f"[ModStore] Blocked install link: {_redact(uri)} from {_redact(origin)}")
+            threading.Thread(target=self.show_status, args=("That install link isn't from RuneForge, so Rose didn't use it",), daemon=True).start()
             return
         parsed = urlparse(uri)
         qs = parse_qs(parsed.query)
@@ -730,6 +731,7 @@ class ModStore:
             threading.Thread(target=self.start_install, args=(info,), daemon=True).start()
         else:
             log.info(f"[ModStore] Install link refused: {_redact(uri)}")
+            threading.Thread(target=self.show_status, args=("That install link isn't from RuneForge, so Rose didn't use it",), daemon=True).start()
 
     def show_installed(self):
         if getattr(self, "_installed_open", False):
@@ -785,8 +787,11 @@ class ModStore:
 
         guess_champion = 0
         if champions:
-            for champ in champions:
-                if champ.get("name", "").lower() in name.lower():
+            # Whole words, longest name first: "Vi" must not match inside "Victorious Morgana"
+            mod_name = name.lower()
+            for champ in sorted(champions, key=lambda c: -len(c.get("name", ""))):
+                champ_name = champ.get("name", "").lower()
+                if champ_name and re.search("(?<![a-z])" + re.escape(champ_name) + "(?![a-z])", mod_name):
                     guess_champion = champ.get("id", 0)
                     break
             if guess_champion == 0:
@@ -918,54 +923,51 @@ class ModStore:
             allow_redirects=True,
             headers={"User-Agent": f"Rose/{APP_VERSION}"},
         )
+        try:  # close the response on every path, errors included
+            if resp.status_code == 403:
+                raise RuntimeError("The link has expired. Press Install again.")
+            if resp.status_code in (404, 410):
+                raise RuntimeError("The mod's file is gone.")
+            if resp.status_code == 429:
+                raise RuntimeError("RuneForge is busy.")
+            resp.raise_for_status()
 
-        if resp.status_code == 403:
-            raise RuntimeError("The link has expired. Press Install again.")
-        if resp.status_code in (404, 410):
-            raise RuntimeError("The mod's file is gone.")
-        if resp.status_code == 429:
-            raise RuntimeError("RuneForge is busy.")
-        resp.raise_for_status()
-
-        # Determine file name and suffix
-        content_disp = resp.headers.get("Content-Disposition", "")
-        filename = ""
-        if "filename=" in content_disp:
-            filename = content_disp.split("filename=")[1].split(";")[0].strip().strip('"').strip("'")
-
-        if not filename:
-            filename = urlparse(url).path.split("/")[-1] or ""
-
-        suffix = Path(filename).suffix.lower()
-        first_chunk = b""
-        if suffix not in (".fantome", ".modpkg", ".zip"):
-            first_chunk = next(resp.iter_content(4))
-            if first_chunk[:4] != b"PK\x03\x04":
-                raise RuntimeError("That download is not a mod file")
-            suffix = ".zip"  # PK header or no name → .zip
+            # Determine file name and suffix
+            content_disp = resp.headers.get("Content-Disposition", "")
             filename = ""
+            if "filename=" in content_disp:
+                filename = content_disp.split("filename=")[1].split(";")[0].strip().strip('"').strip("'")
+            if not filename:
+                filename = urlparse(url).path.split("/")[-1] or ""
 
-        # Save to store_downloads_dir
-        dest = store_downloads_dir() / f"{uuid.uuid4().hex}{suffix}"
-        written = 0
-        try:
-            with dest.open("wb") as f:
-                if first_chunk:
-                    f.write(first_chunk)
-                    written += len(first_chunk)
-                for chunk in resp.iter_content(chunk_size=8192):
-                    f.write(chunk)
-                    written += len(chunk)
-                    if written > 1_000_000_000:
-                        raise RuntimeError("File too large (over 1 GB)")
-        except BaseException:
-            dest.unlink(missing_ok=True)
-            raise
+            suffix = Path(filename).suffix.lower()
+            first_chunk = b""
+            if suffix not in (".fantome", ".modpkg", ".zip"):
+                first_chunk = next(resp.iter_content(4), b"")
+                if first_chunk[:4] != b"PK\x03\x04":
+                    raise RuntimeError("That download is not a mod file")
+                suffix = ".zip"  # PK header or no name: a zip
+
+            dest = store_downloads_dir() / f"{uuid.uuid4().hex}{suffix}"
+            written = 0
+            try:
+                with dest.open("wb") as f:
+                    if first_chunk:
+                        f.write(first_chunk)
+                        written += len(first_chunk)
+                    for chunk in resp.iter_content(chunk_size=8192):
+                        f.write(chunk)
+                        written += len(chunk)
+                        if written > 1_000_000_000:
+                            raise RuntimeError("File too large (over 1 GB)")
+            except BaseException:
+                dest.unlink(missing_ok=True)
+                raise
+            # Host name only: the query string holds the download signature
+            log.info("[ModStore] Downloaded " + dest.name + " from " + (urlparse(resp.url).hostname or "?"))
+            return dest
         finally:
             resp.close()
-
-        log.info("[ModStore] Downloaded " + dest.name)
-        return dest
 
     def request_rose(self, type: str, data: dict, timeout: float = 120) -> dict:
         """Send a request to Rose's bridge and return the response dict."""
@@ -994,6 +996,8 @@ class ModStore:
                     raw = ws.recv()
                 except websocket.WebSocketTimeoutException:
                     raise TimeoutError(f"Request {type} timed out after {timeout}s")
+                except websocket.WebSocketConnectionClosedException:
+                    raise RuntimeError("Rose closed the connection. Is Rose still running?")
                 try:
                     msg = json.loads(raw)
                 except (json.JSONDecodeError, TypeError):
