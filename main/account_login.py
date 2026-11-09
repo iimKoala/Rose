@@ -334,20 +334,32 @@ def _league_loaded(timeout: float = 45.0) -> bool:
     False if League keeps running without one ("unknown player" / "unexpected error"), or shows a different
     player: an old League sign-in the Riot Client kept (Nov 9: Riot Client on yuumi, League on Ned).
     45 s: League shows the player within about 10 s; on Nov 9 a user gave up on "unknown player" after about 50 s.
+    A League with no login session for 15 s is "unknown player" (Nov 9 League logs: a good one has it within 2 s): stop early.
     """
     from lcu.core.client import LCU
     wrong_player = []
+    no_login = []  # when League answered "no login session", while it still has none
 
     def loaded() -> bool:
         if not _league_client_running():
+            no_login.clear()  # a League started again gets its own 15 s
             # The user may close an "unknown player" League and press Play again (Nov 9): watch the new one too
             return not _wait(_league_client_running, 15)
         try:
             lcu = LCU()
             summoner = lcu.get("/lol-summoner/v1/current-summoner", timeout=3.0) if lcu.ok else None
+            login = lcu.get("/lol-login/v1/session", timeout=3.0, use_cache=False) if lcu.ok and not summoner else {}
         except Exception:
             return False
         if not (summoner and (summoner.get("gameName") or summoner.get("displayName"))):
+            if login is None:  # League's API is up and says it has no login session
+                no_login.append(time.monotonic())
+                if no_login[-1] - no_login[0] >= 15:
+                    log.warning("[AccountLogin] League has had no login session for 15 s (\"unknown player\")")
+                    wrong_player.append(True)  # stop waiting: this League won't sign in by itself, restart it
+                    return True
+            else:
+                no_login.clear()
             return False
         expected = _signed_in_puuid()
         if expected and summoner.get("puuid") and summoner["puuid"] != expected:
@@ -545,7 +557,6 @@ def switch_to_account(account_id: str, progress: Callable[[str], None] = lambda 
 
         if not _wait(signed_in_or_refused, 120):
             return False, "Sign-in not finished. Check the Riot Client."
-        signed_in_at = time.monotonic()
         if problem:
             log.warning(f"[AccountLogin] The Riot Client refused the sign-in ({_auth_state().get('error') or 'no reason given'})")
             if "Wrong username or password" in problem[0]:
@@ -560,8 +571,6 @@ def switch_to_account(account_id: str, progress: Callable[[str], None] = lambda 
         get_account_manager().set_login_error(account.id, "")  # this login works
         progress("Starting League...")
         log.info(f"[AccountLogin] Switched to account {account.id}")
-        # Nov 9 Riot Client logs: League started ~4 s after a sign-in opened as "unknown player" 6 times in 7; 7.5 s or later it loaded
-        time.sleep(max(0.0, 15.0 - (time.monotonic() - signed_in_at)))
         return _start_league_for(account)
     except Exception as e:
         log.error(f"[AccountLogin] Switch failed: {e}")
