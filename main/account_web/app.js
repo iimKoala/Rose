@@ -227,6 +227,17 @@ function applyFilters(animate) {
   document.getElementById("account-count").textContent = filtered.length + " of " + allAccounts.length + " accounts";
 }
 
+function inWindow() {
+  return !!(window.pywebview && window.pywebview.api) && location.protocol !== "file:" && location.search.indexOf("fake") === -1;
+}
+function showToast(text, isError) {
+  var t = document.getElementById("toast");
+  t.textContent = text;
+  t.classList.toggle("error", !!isError);
+  gsap.killTweensOf(t);
+  gsap.fromTo(t, { opacity: 0, y: 8 }, { opacity: 1, y: 0, duration: 0.2 });
+  gsap.to(t, { opacity: 0, duration: 0.4, delay: 5 });
+}
 function rankScore(a) {
   const tierIdx = TIERS.indexOf((a.tier || "").trim().toUpperCase());
   if (tierIdx === -1) return -1;
@@ -423,6 +434,37 @@ document.addEventListener("DOMContentLoaded", function() {
   document.getElementById("btn-min").addEventListener("click", function() { if (window.pywebview) window.pywebview.api.minimize(); });
   document.getElementById("btn-max").addEventListener("click", function() { if (window.pywebview) window.pywebview.api.toggle_maximize(); });
   document.getElementById("btn-close").addEventListener("click", function() { if (window.pywebview) window.pywebview.api.close(); });
+  document.getElementById("export-link").addEventListener("click", async function(e) {
+    e.preventDefault();
+    if (!inWindow()) { showToast("Export works in Rose's account window"); return; }
+    var r = await window.pywebview.api.export_accounts();
+    if (r.cancelled) return;
+    if (!r.ok) { showToast(r.error, true); return; }
+    showToast("Exported " + r.count + " accounts to " + r.path + ". It contains passwords: keep it private.");
+  });
+  document.getElementById("import-link").addEventListener("click", function(e) {
+    e.preventDefault();
+    if (!inWindow()) { showToast("Import works in Rose's account window"); return; }
+    document.getElementById("import-error").textContent = "";
+    document.getElementById("import-box").classList.add("open");
+  });
+  document.getElementById("import-cancel").addEventListener("click", function() {
+    document.getElementById("import-box").classList.remove("open");
+  });
+  document.getElementById("import-go").addEventListener("click", async function() {
+    var r = await window.pywebview.api.import_accounts(document.getElementById("import-region").value);
+    if (r.cancelled) return;
+    if (!r.ok) { document.getElementById("import-error").textContent = r.error; return; }
+    document.getElementById("import-box").classList.remove("open");
+    showToast("Imported " + r.added + " accounts" + (r.skipped ? ", skipped " + r.skipped + " (list in " + r.skippedFile + ")" : ""));
+    loadAccounts();
+  });
+  document.getElementById("store-link").addEventListener("click", async function(e) {
+    e.preventDefault();
+    if (!inWindow()) { showToast("The mod store opens from Rose's account window"); return; }
+    window.pywebview.api.open_mod_store();
+    showToast("Opening the mod store...");
+  });
 });
 
 var LOGIN_STEPS = [

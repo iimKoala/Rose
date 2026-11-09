@@ -33,6 +33,7 @@
       <div class="sidebar-footer">
         <a href="#" id="import-link">Import</a>
         <a href="#" id="export-link">Export</a>
+        <a href="#" id="store-link">Mod store</a>
       </div>
     </div>
     <div id="main">
@@ -91,6 +92,37 @@
       </div>
     </div>
   </div>
+  <div id="import-box" class="modal-backdrop">
+    <div class="modal">
+      <h2>IMPORT ACCOUNTS</h2>
+      <p>Pick a text file with one username:password per line. Lines without a region get:</p>
+      <label for="import-region">Region</label>
+      <select id="import-region">
+        <option value="NA">NA</option>
+        <option value="EUW">EUW</option>
+        <option value="EUNE">EUNE</option>
+        <option value="KR">KR</option>
+        <option value="JP">JP</option>
+        <option value="BR">BR</option>
+        <option value="LAN">LAN</option>
+        <option value="LAS">LAS</option>
+        <option value="OCE">OCE</option>
+        <option value="TR">TR</option>
+        <option value="RU">RU</option>
+        <option value="PH">PH</option>
+        <option value="SG">SG</option>
+        <option value="TH">TH</option>
+        <option value="TW">TW</option>
+        <option value="VN">VN</option>
+        <option value="ME">ME</option>
+      </select>
+      <div id="import-error" class="form-error"></div>
+      <div class="modal-buttons">
+        <button id="import-go">CHOOSE FILE</button>
+        <button id="import-cancel">CANCEL</button>
+      </div>
+    </div>
+  </div>
   <div id="account-form" class="modal-backdrop">
     <div class="modal">
       <h2 id="form-title"></h2>
@@ -127,6 +159,7 @@
       </div>
     </div>
   </div>
+  <div id="toast"></div>
   <script src="vendor/gsap.min.js"></script>
   <script src="vendor/Flip.min.js"></script>
   <script src="fake-data.js"></script>

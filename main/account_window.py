@@ -7,6 +7,7 @@ from pathlib import Path
 
 from main.account_login import switch_in_background
 from main.account_manager import get_account_manager
+from main import account_import
 from main.account_import import password_problem, username_problem
 from main.account_secrets import get_password, set_password
 import webview
@@ -70,6 +71,49 @@ class Api:
     def remove_account(self, account_id):
         """Remove an account; AccountManager.remove_account deletes its saved password too"""
         return {"ok": bool(get_account_manager().remove_account(account_id))}
+
+    def _pick_file(self, dialog_type, **options):
+        """The file the user picked in pywebview's dialog, or None if cancelled (private: not visible to the page)"""
+        result = self._window.create_file_dialog(dialog_type, **options)
+        if not result:
+            return None
+        return Path(result[0] if isinstance(result, (list, tuple)) else result)
+
+    def export_accounts(self):
+        """Export every account WITH its password (the user's choice) to a text file Import can read back.
+        The passwords go only into the file the user picks, never to the page."""
+        accounts = get_account_manager().get_all_accounts()
+        if not accounts:
+            return {"ok": False, "error": "No accounts to export"}
+        path = self._pick_file(webview.FileDialog.SAVE, save_filename="rose_accounts.txt", file_types=("Text files (*.txt)",))
+        if path is None:
+            return {"ok": False, "cancelled": True}
+        try:
+            count = account_import.export_accounts(path, accounts, get_password, True)
+        except OSError as e:
+            return {"ok": False, "error": f"Could not export: {e}"}
+        return {"ok": True, "count": count, "path": str(path)}
+
+    def import_accounts(self, region):
+        """Import username:password lines from a text file; lines without a region get this one"""
+        region = (region or "NA").strip().upper()
+        if region not in account_import.REGIONS:
+            return {"ok": False, "error": f"Unknown region: {region}"}
+        path = self._pick_file(webview.FileDialog.OPEN, file_types=("Text files (*.txt)", "All files (*.*)"))
+        if path is None:
+            return {"ok": False, "cancelled": True}
+        try:
+            result = account_import.import_accounts(path, get_account_manager(), set_password, region)
+        except (OSError, UnicodeError) as e:
+            return {"ok": False, "error": f"Could not import the file: {e}"}
+        return {"ok": True, "added": result.added, "skipped": len(result.skipped),
+                "skippedFile": str(result.skipped_file) if result.skipped_file else ""}
+
+    def open_mod_store(self):
+        """Open the mod store window, like the old window's MOD STORE button (one store at a time)"""
+        from main.account_gui import open_mod_store
+        open_mod_store()
+        return {"ok": True}
 
     def log_in(self, account_id):
         def progress(message):
