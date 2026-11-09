@@ -9,7 +9,7 @@
 <body>
   <div id="app">
     <div id="topbar">
-      <div class="topbar-left">
+      <div class="topbar-left pywebview-drag-region">
         <img src="golden_rose.png" alt="">
         <span>LEAGUE ACCOUNTS</span>
       </div>
@@ -17,6 +17,7 @@
         <button class="tab active">LEAGUE OF LEGENDS</button>
         <button class="tab">TEAMFIGHT TACTICS</button>
       </div>
+      <div class="topbar-spacer pywebview-drag-region"></div>
       <div class="topbar-buttons">
         <button id="btn-min">_</button>
         <button id="btn-max">□</button>
@@ -78,6 +79,51 @@
         </ul>
         <div id="login-message"></div>
         <button id="login-close">Close</button>
+      </div>
+    </div>
+  </div>
+  <div id="confirm-box" class="modal-backdrop">
+    <div class="modal">
+      <p id="confirm-text"></p>
+      <div class="modal-buttons">
+        <button id="confirm-yes">REMOVE</button>
+        <button id="confirm-no">CANCEL</button>
+      </div>
+    </div>
+  </div>
+  <div id="account-form" class="modal-backdrop">
+    <div class="modal">
+      <h2 id="form-title"></h2>
+      <label for="form-username">Login username</label>
+      <input type="text" id="form-username" placeholder="Login username" autocomplete="off">
+      <label for="form-password">Password</label>
+      <input type="password" id="form-password" placeholder="Password" autocomplete="new-password">
+      <label for="form-region">Region</label>
+      <select id="form-region">
+        <option value="NA">NA</option>
+        <option value="EUW">EUW</option>
+        <option value="EUNE">EUNE</option>
+        <option value="KR">KR</option>
+        <option value="JP">JP</option>
+        <option value="BR">BR</option>
+        <option value="LAN">LAN</option>
+        <option value="LAS">LAS</option>
+        <option value="OCE">OCE</option>
+        <option value="TR">TR</option>
+        <option value="RU">RU</option>
+        <option value="PH">PH</option>
+        <option value="SG">SG</option>
+        <option value="TH">TH</option>
+        <option value="TW">TW</option>
+        <option value="VN">VN</option>
+        <option value="ME">ME</option>
+      </select>
+      <label for="form-note">Note</label>
+      <input type="text" id="form-note" placeholder="Note">
+      <div id="form-error" class="form-error"></div>
+      <div class="modal-buttons">
+        <button id="form-save">SAVE</button>
+        <button id="form-cancel">CANCEL</button>
       </div>
     </div>
   </div>

@@ -4,6 +4,7 @@
 Account Switching GUI - Window for managing and switching between accounts
 """
 
+import importlib.util
 import subprocess
 import sys
 import threading
@@ -16,7 +17,7 @@ from typing import Optional
 ctk.set_appearance_mode("dark")
 
 from utils.core.logging import get_logger
-from utils.core.paths import get_asset_path
+from utils.core.paths import get_app_dir, get_asset_path
 from main.account_manager import get_account_manager, Account
 from main.account_secrets import set_password, get_password
 
@@ -918,11 +919,24 @@ def open_mod_store() -> None:
     log.info("Mod store started")
 
 
-def open_account_switcher_thread(parent: Optional[tk.Tk] = None) -> None:
-    """Open the account switcher in its own thread with its own Tk root and mainloop.
+_window_proc = None  # the new account window (python -m main.account_window), one at a time
 
-    If it's already open, bring it to the front instead of opening a second one.
-    """
+
+def open_account_switcher_thread(parent: Optional[tk.Tk] = None) -> None:
+    """Open the account window: the new web window as its own program, or the old tkinter window as a fallback."""
+    global _window_proc
+    if importlib.util.find_spec("webview") is not None and not getattr(sys, "frozen", False):
+        if _window_proc is not None and _window_proc.poll() is None:
+            log.info("Account window is already open")
+            return
+        _window_proc = subprocess.Popen(
+            [sys.executable, "-m", "main.account_window"],
+            cwd=str(get_app_dir()),
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        log.info("Account window started")
+        return
+
     gui = _account_gui
     if gui is not None and gui.window is not None:
         try:

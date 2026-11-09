@@ -87,6 +87,8 @@ function cardHtml(account) {
     '<div class="card" data-id="' +
     escapeHtml(String(account.id)) +
     '">' +
+    '<button class="card-edit" title="Edit">&#9998;</button>' +
+    '<button class="card-remove" title="Remove">&#10005;</button>' +
     '<div class="card-header">' +
     nameSection +
     "</div>" +
@@ -120,6 +122,60 @@ const TIER_COLORS = {
 var cardEls = new Map();
 var allAccounts = [];
 var loginAccount, spinTween, pulseTween;
+var editingId = null;
+var removingId = null;
+
+function openForm(account) {
+  var form = document.getElementById("account-form");
+  var title = document.getElementById("form-title");
+  var usernameEl = document.getElementById("form-username");
+  var passwordEl = document.getElementById("form-password");
+  var regionEl = document.getElementById("form-region");
+  var noteEl = document.getElementById("form-note");
+  var errorEl = document.getElementById("form-error");
+
+  if (account) {
+    title.textContent = "EDIT ACCOUNT";
+    editingId = account.id;
+    usernameEl.value = account.username || "";
+    regionEl.value = account.region || "NA";
+    noteEl.value = account.note || "";
+    passwordEl.placeholder = "Leave blank to keep the saved password";
+  } else {
+    title.textContent = "ADD ACCOUNT";
+    editingId = null;
+    usernameEl.value = "";
+    regionEl.value = "NA";
+    noteEl.value = "";
+    passwordEl.placeholder = "";
+  }
+  passwordEl.value = "";
+  errorEl.textContent = "";
+  form.classList.add("open");
+}
+
+function closeForm() {
+  var form = document.getElementById("account-form");
+  form.classList.remove("open");
+  document.getElementById("form-password").value = "";
+  editingId = null;
+}
+
+async function saveAccount(values) {
+  if (window.pywebview && window.pywebview.api && location.protocol !== "file:" && location.search.indexOf("fake") === -1) {
+    var r = await window.pywebview.api.save_account(editingId || "", values.username, values.password, values.region, values.note);
+    if (!r.ok) { document.getElementById("form-error").textContent = r.error; return; }
+  }
+  closeForm();
+  if (window.pywebview && window.pywebview.api && location.protocol !== "file:" && location.search.indexOf("fake") === -1) { loadAccounts(); }
+}
+
+function findAccountById(id) {
+  for (var i = 0; i < allAccounts.length; i++) {
+    if (allAccounts[i].id === id) return allAccounts[i];
+  }
+  return null;
+}
 
 function applyFilters(animate) {
   var search = (document.getElementById("search").value || "").toLowerCase();
@@ -180,6 +236,7 @@ function render(accounts) {
   var grid = document.getElementById("grid");
   grid.innerHTML = "";
   cardEls.clear();
+  var keepRegion = document.getElementById("region").value;
   var sorted = [...accounts].sort((a, b) => rankScore(b) - rankScore(a));
   for (var i = 0; i < sorted.length; i++) {
     var container = document.createElement("div");
@@ -230,42 +287,127 @@ function render(accounts) {
     opt.textContent = sortedRegions[n];
     regionEl.appendChild(opt);
   }
+  if (keepRegion && regionEl.querySelector('option[value="' + keepRegion + '"]')) {
+    regionEl.value = keepRegion;
+  }
 }
 
 document.addEventListener("DOMContentLoaded", function() {
   gsap.registerPlugin(Flip);
-  render(window.FAKE_ACCOUNTS || []);
+  function startPage() {
+    if (location.protocol === "file:" || location.search.indexOf("fake") !== -1) {
+      render(window.FAKE_ACCOUNTS || []);
+    } else if (window.pywebview && window.pywebview.api) {
+      loadAccounts();
+    } else {
+      window.addEventListener("pywebviewready", function () { loadAccounts(); }, { once: true });
+    }
+  }
+  startPage();
+  window.addEventListener("focus", function () { if (window.pywebview && window.pywebview.api && location.protocol !== "file:" && location.search.indexOf("fake") === -1) loadAccounts(); });
   document.getElementById("search").addEventListener("input", function() { applyFilters(true); });
   document.getElementById("region").addEventListener("change", function() { applyFilters(true); });
   document.getElementById("sort").addEventListener("change", function() { applyFilters(true); });
+  document.getElementById("add-account").addEventListener("click", function() {
+    openForm(null);
+  });
+  document.getElementById("form-cancel").addEventListener("click", function() {
+    closeForm();
+  });
+  document.getElementById("form-save").addEventListener("click", function() {
+    var username = (document.getElementById("form-username").value || "").trim();
+    var password = document.getElementById("form-password").value;
+    var region = document.getElementById("form-region").value;
+    var note = (document.getElementById("form-note").value || "").trim();
+    saveAccount({ username: username, password: password, region: region, note: note });
+  });
+  document.getElementById("account-form").addEventListener("click", function(e) {
+    if (e.target === document.getElementById("account-form")) {
+      closeForm();
+    }
+  });
+  document.getElementById("confirm-no").addEventListener("click", function() {
+    document.getElementById("confirm-box").classList.remove("open");
+  });
+  document.getElementById("confirm-box").addEventListener("click", function(e) {
+    if (e.target === document.getElementById("confirm-box")) {
+      document.getElementById("confirm-box").classList.remove("open");
+    }
+  });
+  document.getElementById("confirm-yes").addEventListener("click", function() {
+    var id = removingId;
+    removingId = null;
+    document.getElementById("confirm-box").classList.remove("open");
+    var cardEl = cardEls.get(id);
+    if (location.protocol === "file:" || location.search.indexOf("fake") !== -1) {
+      if (cardEl) {
+        gsap.to(cardEl, { opacity: 0, scale: 0.9, duration: 0.25, onComplete: function() {
+          for (var i = 0; i < allAccounts.length; i++) {
+            if (allAccounts[i].id === id) { allAccounts.splice(i, 1); break; }
+          }
+          render(allAccounts);
+        }});
+      }
+    } else if (window.pywebview && window.pywebview.api) {
+      window.pywebview.api.remove_account(id).then(function(r) {
+        if (r.ok && cardEl) {
+          gsap.to(cardEl, { opacity: 0, scale: 0.9, duration: 0.25, onComplete: loadAccounts });
+        } else { loadAccounts(); }
+      });
+    }
+  });
   document.getElementById("grid").addEventListener("click", function(e) {
+    var removeBtn = e.target.closest(".card-remove");
+    if (removeBtn) {
+      var card = removeBtn.closest(".card");
+      var accId = card.getAttribute("data-id");
+      var acc = findAccountById(accId);
+      if (!acc) return;
+      removingId = acc.id;
+      var riotId = acc.riotId || acc.username || "Unknown";
+      document.getElementById("confirm-text").textContent = "Remove " + riotId + "? Its saved password is deleted too.";
+      document.getElementById("confirm-box").classList.add("open");
+      return;
+    }
+    var editBtn = e.target.closest(".card-edit");
+    if (editBtn) {
+      var card = editBtn.closest(".card");
+      var accId = card.getAttribute("data-id");
+      var acc = findAccountById(accId);
+      if (acc) openForm(acc);
+      return;
+    }
     var card = e.target.closest(".card");
     if (!card) return;
     var loginBtn = e.target.closest(".login-btn");
     if (loginBtn) {
       e.stopPropagation();
-      var accId = parseInt(card.getAttribute("data-id"), 10);
+      var accId = card.getAttribute("data-id");
       var acc = null;
       for (var i = 0; i < allAccounts.length; i++) {
         if (allAccounts[i].id === accId) { acc = allAccounts[i]; break; }
       }
       if (!acc) return;
-      showLogin(acc);
-      var steps = [
-        "Closing League...",
-        "Starting the Riot Client",
-        "Signing out of the Riot Client",
-        "Filling in the sign-in",
-        "Waiting for the sign-in (finish any two-factor prompt in the Riot Client)...",
-        "Starting League"
-      ];
-      for (var s = 0; s < steps.length; s++) {
-        (function(idx) {
-          setTimeout(function() { setStep(steps[idx]); }, (idx + 1) * 1500);
-        })(s);
+      if (location.protocol === "file:" || location.search.indexOf("fake") !== -1) {
+        showLogin(acc);
+        var steps = [
+          "Closing League...",
+          "Starting the Riot Client",
+          "Signing out of the Riot Client",
+          "Filling in the sign-in",
+          "Waiting for the sign-in (finish any two-factor prompt in the Riot Client)...",
+          "Starting League"
+        ];
+        for (var s = 0; s < steps.length; s++) {
+          (function(idx) {
+            setTimeout(function() { setStep(steps[idx]); }, (idx + 1) * 1500);
+          })(s);
+        }
+        setTimeout(function() { finishLogin(true, "Signed in. League is starting."); }, steps.length * 1500 + 500);
+        return;
       }
-      setTimeout(function() { finishLogin(true, "Signed in. League is starting."); }, steps.length * 1500 + 500);
-      return;
+      if (!acc.hasPassword) { openForm(acc); document.getElementById("form-error").textContent = "Add a password first"; return; }
+      showLogin(acc); window.pywebview.api.log_in(acc.id); return;
     }
     var cards = document.querySelectorAll(".card");
     for (var i = 0; i < cards.length; i++) cards[i].classList.remove("selected");
@@ -273,7 +415,11 @@ document.addEventListener("DOMContentLoaded", function() {
   });
   document.getElementById("login-close").addEventListener("click", function() {
     hideLogin();
+    if (window.pywebview && window.pywebview.api && location.protocol !== "file:" && location.search.indexOf("fake") === -1) loadAccounts();
   });
+  document.getElementById("btn-min").addEventListener("click", function() { if (window.pywebview) window.pywebview.api.minimize(); });
+  document.getElementById("btn-max").addEventListener("click", function() { if (window.pywebview) window.pywebview.api.toggle_maximize(); });
+  document.getElementById("btn-close").addEventListener("click", function() { if (window.pywebview) window.pywebview.api.close(); });
 });
 
 var LOGIN_STEPS = [
@@ -375,4 +521,9 @@ function hideLogin() {
     closeBtn.style.display = "";
     closeBtn.style.opacity = "";
   }});
+}
+
+async function loadAccounts() {
+  var accounts = await window.pywebview.api.list_accounts();
+  render(accounts || []);
 }
