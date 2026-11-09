@@ -40,6 +40,8 @@ import os
 injection_binaries = [
     'injection/tools/ltk_launcher.exe',
     'injection/tools/LeagueToolFlop.dll',
+    # LTK Manager's mod check without LTK Manager, built from native/rose-mod-check (GPL-3.0-or-later)
+    'injection/tools/rose-mod-check.exe',
 ]
 # Data files (text files, etc.)
 injection_data_files = [
