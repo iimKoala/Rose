@@ -27,8 +27,9 @@ Download one: the Install mod window must show the mod's name with "Other mod" p
 If anything goes wrong: tray > Open Logs folder. The account window's log is `account_window_*.log`;
 the store's is `mod_store_*.log` (never contains the signed download links).
 
-## 5. Mod store: the built-in check
+## 5. Mod store: the built-in check and repair
 Install any mod from the store. LTK Manager must NOT open at any point (before, it started twice per install),
 and the install should be noticeably faster. The status bar ends with the verdict, e.g. "LTK Manager: healthy".
-Talon Mahoraga and Coven Qiyana come out "repairable" (type mismatches from a patch): they are kept, because
-this check does not repair yet.
+Then install **Talon Mahoraga** and **Coven Qiyana** again from the store: Rose repairs them on the way in
+(28 and 79 fixes; the log says "Repaired ... problem(s)"), they get their real names, and the old copies are replaced.
+In game, check both skins look right (before the repair, parts of them used types the game no longer reads).
