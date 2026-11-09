@@ -3372,11 +3372,16 @@ dependencies = [
 
 [[package]]
 name = "rose-mod-check"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
+ "camino",
  "ltk-manager-assets",
  "ltk-manager-base",
  "ltk-manager-problems",
+ "ltk_fantome",
+ "ltk_hashtable",
+ "ltk_mod_project",
+ "ltk_wad",
  "serde_json",
 ]
 

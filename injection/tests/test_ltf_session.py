@@ -1265,7 +1265,7 @@ class PatcherStatusParsingTests(LtfSessionTestCase):
 
 
 class ModCheckTests(LtfSessionTestCase):
-    """LTK Manager's rules check a mod the user adds, without LTK Manager (rose-mod-check.exe)"""
+    """LTK Manager's rules check a mod the user adds and repair what they can, without LTK Manager (rose-mod-check.exe)"""
 
     SKINHACK = {
         "rule": "bin/skinhack", "title": "Another skin's model",
@@ -1286,6 +1286,20 @@ class ModCheckTests(LtfSessionTestCase):
         checker = patch.object(overlay_manager.mod_checker, "check_mod_file", side_effect=check_mod_file)
         checker.start()
         self.addCleanup(checker.stop)
+
+        self.repairs = []  # name of each archive repaired
+        self.after_repair = None  # the verdict a repair answers with
+
+        def repair_mod_file(archive, game_dir=None):
+            self.repairs.append(Path(archive).name)
+            return self.after_repair
+
+        repairer = patch.object(overlay_manager.mod_checker, "repair_mod_file", side_effect=repair_mod_file)
+        repairer.start()
+        self.addCleanup(repairer.stop)
+
+    TYPE_MISMATCHES = {"rule": "bin/property-type", "title": "Meta property type mismatch",
+                       "description": "", "severity": "fatal", "count": 28, "fixable": 28}
 
     def test_a_healthy_mod_is_left_as_it_is_and_ltk_manager_never_starts(self):
         result = self.overlay.check_mod(self.folder, "Eternal Aspect Leona")
@@ -1322,15 +1336,41 @@ class ModCheckTests(LtfSessionTestCase):
         self.assertEqual(result["problems"], [{"rule": "bin/skinhack", "title": "Another skin's model",
                                                "description": "This base skin uses the mesh of another skin."}])
 
-    def test_a_mod_ltk_manager_can_repair_is_kept(self):
-        """Nov 9, Talon Mahoraga: 28 fatal type mismatches, all of them repairable"""
-        self.verdict = {"health": "repairable", "fixable": 28, "counts": {"fatals": 28},
-                        "rules": [{"rule": "bin/property-type", "title": "Meta property type mismatch",
-                                   "description": "", "severity": "fatal", "count": 28, "fixable": 28}]}
+    def test_a_repairable_stored_archive_is_repaired(self):
+        """Nov 9, Talon Mahoraga: 28 fatal type mismatches, all repaired, healthy after"""
+        stored = self.root / "mods" / "skins" / "91000" / "Talon Mahoraga.fantome"
+        stored.parent.mkdir(parents=True)
+        stored.write_bytes(b"PK")
+        self.verdict = {"health": "repairable", "fixable": 28, "counts": {"fatals": 28}, "rules": [self.TYPE_MISMATCHES]}
+        self.after_repair = {"health": "healthy", "fixable": 0, "counts": {}, "rules": [], "repaired": 28}
 
-        result = self.overlay.check_mod(self.folder, "Talon Mahoraga")
+        result = self.overlay.check_mod(stored, "Talon Mahoraga")
+
+        self.assertEqual(result, {"health": "repairable", "repaired": 28, "problems": []})
+        self.assertEqual(self.repairs, ["Talon Mahoraga.fantome"])
+
+    def test_a_repair_that_could_not_run_keeps_the_mod(self):
+        stored = self.root / "mods" / "skins" / "91000" / "Talon Mahoraga.fantome"
+        stored.parent.mkdir(parents=True)
+        stored.write_bytes(b"PK")
+        self.verdict = {"health": "repairable", "fixable": 28, "counts": {"fatals": 28}, "rules": [self.TYPE_MISMATCHES]}
+
+        result = self.overlay.check_mod(stored, "Talon Mahoraga")
 
         self.assertEqual(result, {"health": "repairable", "repaired": 0, "problems": []})
+
+    def test_a_folder_mod_is_checked_but_not_repaired(self):
+        self.verdict = {"health": "repairable", "fixable": 28, "counts": {"fatals": 28}, "rules": [self.TYPE_MISMATCHES]}
+
+        result = self.overlay.check_mod(self.folder, "Eternal Aspect Leona")
+
+        self.assertEqual(result, {"health": "repairable", "repaired": 0, "problems": []})
+        self.assertEqual(self.repairs, [])
+
+    def test_a_healthy_mod_is_not_repaired(self):
+        self.overlay.check_mod(self.folder, "Eternal Aspect Leona")
+
+        self.assertEqual(self.repairs, [])
 
     def test_no_verdict_means_no_check(self):
         self.verdict = None

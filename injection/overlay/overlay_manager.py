@@ -838,21 +838,23 @@ class OverlayManager:
 
     # -- mod check -----------------------------------------------------------
     def check_mod(self, folder: Path, display_name: str) -> Optional[dict]:
-        """Check a mod the user adds with LTK Manager's own rules, without opening LTK Manager.
+        """Check a mod the user adds with LTK Manager's own rules, and repair what it can, without opening LTK Manager.
 
         rose-mod-check.exe (injection/tools, built from LTK Manager's rules in
         native/rose-mod-check) finds what makes the game drop or reject a mod
         (an audio bank of an old version, a bin type a patch changed, another
-        skin's model...). Run on a mod as it is added, the user learns then,
-        not in a game, that LTK Manager will turn it off. It does not repair.
+        skin's model...), and repairs a stored .fantome the way LTK Manager
+        does. Run on a mod as it is added, the user learns then, not in a game,
+        that LTK Manager will turn it off, and a repairable one is repaired once.
 
         None when it did not run (the checker is missing or failed). Otherwise
-        {"health": LTK's word, "repaired": 0, "problems": [{"rule", "title",
-        "description"}] the game rejects and LTK Manager cannot repair}.
+        {"health": LTK's word before any repair, "repaired": fixes applied,
+        "problems": [{"rule", "title", "description"}] the game still rejects
+        and LTK Manager cannot repair}.
         """
         staging = None
         try:
-            archive = folder  # an archive (.fantome, .zip, .modpkg) is read where it is, never changed
+            archive = folder  # an archive (.fantome, .zip, .modpkg) is checked where it is
             if not folder.is_file():
                 # A mod stored as a folder is packed the way LTK Manager would import it
                 staging = self._staging_root() / f"check-{uuid.uuid4().hex}"
@@ -867,16 +869,25 @@ class OverlayManager:
                 shutil.rmtree(staging, ignore_errors=True)
         if verdict is None:
             return None
-        log.info(f"[MODCHECK] LTK Manager's rules on {display_name}: {verdict.get('health') or 'unknown'} "
-                 f"({_verdict_summary(verdict)})")
+        health = str(verdict.get("health") or "")
+        log.info(f"[MODCHECK] LTK Manager's rules on {display_name}: {health or 'unknown'} ({_verdict_summary(verdict)})")
+        repaired = 0
+        if health == "repairable":
+            if staging is None:
+                after = mod_checker.repair_mod_file(folder, self.game_dir)
+                if after is not None and int(after.get("repaired") or 0) > 0:
+                    repaired = int(after["repaired"])
+                    verdict = after
+                    log.info(f"[MODCHECK] Repaired {repaired} problem(s) in {display_name} ({_verdict_summary(verdict)} left)")
+            else:
+                log.info(f"[MODCHECK] {display_name} is stored as a folder: its problems are not repaired")
         problems = mod_checker.rejected(verdict)
         if not problems and int(verdict.get("fixable") or 0) > 0:
-            log.warning(f"[MODCHECK] {display_name} has {verdict.get('fixable')} problem(s) LTK Manager can repair; "
-                        f"this check does not repair them")
+            log.warning(f"[MODCHECK] {display_name} still has {verdict.get('fixable')} problem(s) LTK Manager can repair")
         for problem in problems:
             log.warning(f"[MODCHECK] {display_name} will not work in game: {problem['title']} - "
                         f"{problem['description']}")
-        return {"health": str(verdict.get("health") or ""), "repaired": 0, "problems": problems}
+        return {"health": health, "repaired": repaired, "problems": problems}
 
     @staticmethod
     def _turn_off_health_check(bridge) -> None:

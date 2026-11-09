@@ -1,4 +1,4 @@
-"""mod_checker runs rose-mod-check.exe (LTK Manager's rules, without LTK Manager) and reads its verdict."""
+"""mod_checker runs rose-mod-check.exe (LTK Manager's rules, without LTK Manager) and reads its verdict; it repairs too."""
 
 import json
 import subprocess
@@ -99,6 +99,75 @@ class RejectedTests(unittest.TestCase):
     def test_a_verdict_without_rules_rejects_nothing(self):
         self.assertEqual(mod_checker.rejected(HEALTHY), [])
         self.assertEqual(mod_checker.rejected({}), [])
+
+
+class RepairModFileTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp(prefix="rose_modrepair_"))
+        self.checker = self.root / "rose-mod-check.exe"
+        self.checker.write_bytes(b"MZ")
+        self.archive = self.root / "Talon Mahoraga.fantome"
+        self.archive.write_bytes(b"original")
+        self.calls = []
+        patcher = patch.object(mod_checker, "CHECKER", self.checker)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def repairing(self, repaired, writes=True):
+        """A checker that applies *repaired* fixes and writes the copy (unless not *writes*)"""
+        def run(command, **kwargs):
+            self.calls.append(command)
+            copy = Path(command[command.index("--repair") + 1])
+            if writes and repaired:
+                copy.write_bytes(b"repaired")
+            verdict = dict(HEALTHY, repaired=repaired, output=str(copy) if repaired else None)
+            return SimpleNamespace(returncode=0, stdout=json.dumps(verdict).encode("utf-8"), stderr=b"")
+        return patch.object(mod_checker.subprocess, "run", run)
+
+    def leftovers(self):
+        return [p.name for p in self.root.iterdir() if p.name.startswith(mod_checker.REPAIR_TEMP_PREFIX)]
+
+    def test_a_repaired_copy_replaces_the_mod(self):
+        with self.repairing(28):
+            verdict = mod_checker.repair_mod_file(self.archive, None)
+        self.assertEqual(verdict["repaired"], 28)
+        self.assertEqual(self.archive.read_bytes(), b"repaired")
+        self.assertEqual(self.leftovers(), [])
+
+    def test_the_copy_waits_beside_the_mod_under_a_temporary_name(self):
+        with self.repairing(1):
+            mod_checker.repair_mod_file(self.archive, None)
+        copy = Path(self.calls[0][self.calls[0].index("--repair") + 1])
+        self.assertEqual(copy.parent, self.archive.parent)
+        self.assertTrue(copy.name.startswith(".rose-import-") and copy.name.endswith(".tmp"), copy.name)
+
+    def test_nothing_to_repair_leaves_the_mod_alone(self):
+        with self.repairing(0):
+            verdict = mod_checker.repair_mod_file(self.archive, None)
+        self.assertEqual(verdict["repaired"], 0)
+        self.assertEqual(self.archive.read_bytes(), b"original")
+        self.assertEqual(self.leftovers(), [])
+
+    def test_a_repair_that_wrote_no_copy_keeps_the_mod(self):
+        with self.repairing(5, writes=False):
+            self.assertIsNone(mod_checker.repair_mod_file(self.archive, None))
+        self.assertEqual(self.archive.read_bytes(), b"original")
+
+    def test_a_failed_repair_keeps_the_mod_and_removes_the_copy(self):
+        def run(command, **kwargs):
+            Path(command[command.index("--repair") + 1]).write_bytes(b"half written")
+            return SimpleNamespace(returncode=1, stdout=b'{"error": "Failed to edit"}', stderr=b"")
+        with patch.object(mod_checker.subprocess, "run", run):
+            self.assertIsNone(mod_checker.repair_mod_file(self.archive, None))
+        self.assertEqual(self.archive.read_bytes(), b"original")
+        self.assertEqual(self.leftovers(), [])
+
+    def test_a_modpkg_is_not_repaired(self):
+        modpkg = self.root / "Leona.modpkg"
+        modpkg.write_bytes(b"package")
+        with self.repairing(3):
+            self.assertIsNone(mod_checker.repair_mod_file(modpkg, None))
+        self.assertEqual(self.calls, [])
 
 
 if __name__ == "__main__":
