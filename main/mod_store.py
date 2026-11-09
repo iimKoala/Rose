@@ -10,7 +10,7 @@ import uuid
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import urlparse, parse_qs
+from urllib.parse import urlparse, parse_qs, urljoin
 
 import requests
 import webview
@@ -329,9 +329,18 @@ def _redact(uri: str) -> str:
 
 
 def _is_runeforge(url: str) -> bool:
-    """True only for https://runeforge.dev or an https subdomain of it (the one place this check lives)"""
-    p = urlparse(url or "")
-    return p.scheme == "https" and bool(p.hostname) and (p.hostname == "runeforge.dev" or p.hostname.endswith(".runeforge.dev"))
+    """True only for https://runeforge.dev or an https subdomain of it (the one place this check lives).
+
+    Strict on purpose: no user@ part, port, backslash, space or control character. urlparse and requests
+    read such URLs as different hosts ("https://evil.com\\@runeforge.dev" is runeforge.dev to urlparse,
+    evil.com to requests), so the check compares the whole host part exactly.
+    """
+    url = url or ""
+    if "\\" in url or any(ord(c) <= 32 or ord(c) == 127 for c in url):
+        return False
+    p = urlparse(url)
+    host = p.netloc.lower()
+    return p.scheme == "https" and (host == "runeforge.dev" or host.endswith(".runeforge.dev"))
 
 
 def _parse_when(text: str) -> datetime:
@@ -965,13 +974,23 @@ class ModStore:
         from config import APP_VERSION
         from pengu.communication.mod_store_handlers import store_downloads_dir
 
-        resp = requests.get(
-            url,
-            stream=True,
-            timeout=60,
-            allow_redirects=True,
-            headers={"User-Agent": f"Rose/{APP_VERSION}"},
-        )
+        # Follow redirects here, not in requests, so every hop passes the RuneForge check before Rose contacts it
+        for _ in range(5):
+            if not _is_runeforge(url):
+                raise RuntimeError("Rose only downloads mods from RuneForge")
+            resp = requests.get(
+                url,
+                stream=True,
+                timeout=60,
+                allow_redirects=False,
+                headers={"User-Agent": f"Rose/{APP_VERSION}"},
+            )
+            if not resp.is_redirect:
+                break
+            url = urljoin(url, resp.headers.get("Location", ""))
+            resp.close()
+        else:
+            raise RuntimeError("Too many redirects")
         try:  # close the response on every path, errors included
             if resp.status_code == 403:
                 raise RuntimeError("The link has expired. Press Install again.")
