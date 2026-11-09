@@ -249,7 +249,13 @@ async function loadSkins() {
     for (const skin of result.skins) {
         const div = document.createElement("div");
         div.className = "skin-item";
-        div.innerHTML = '<label><input type="checkbox" value="' + skin.id + '">' + skin.name + '</label>';
+        var label = document.createElement("label");
+        var input = document.createElement("input");
+        input.type = "checkbox";
+        input.value = String(skin.id);
+        label.appendChild(input);
+        label.appendChild(document.createTextNode(" " + skin.name));
+        div.appendChild(label);
         skinsList.appendChild(div);
     }
 }
@@ -305,6 +311,186 @@ def _redact(uri: str) -> str:
         return f"{parsed.scheme}://{netloc}{parsed.path}{query}{extra}"
     except Exception:
         return "<unparseable>"
+
+
+class _InstalledApi:
+    def __init__(self, store):
+        self.store = store
+        self.mods = []
+
+    def load(self):
+        try:
+            r = self.store.request_rose("mod-store-installed", {}, timeout=30)
+            self.mods = r.get("mods", [])
+            for mod in self.mods:
+                mod["fileName"] = Path(mod.get("storedFile") or "").name
+            return r
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    def open_page(self, url):
+        parsed = urlparse(url)
+        if parsed.scheme == "https" and parsed.hostname and (parsed.hostname == "runeforge.dev" or parsed.hostname.endswith(".runeforge.dev")):
+            self.store.window.load_url(url)
+            return True
+        return False
+
+    def check_updates(self):
+        return []
+
+
+INSTALLED_HTML = """<!DOCTYPE html>
+<html>
+<head>
+<style>
+body {
+    background: #010a13;
+    color: #f0e6d2;
+    font-family: 'Segoe UI', sans-serif;
+    margin: 0;
+    padding: 20px;
+}
+.container {
+    max-width: 720px;
+    margin: 0 auto;
+}
+h1 {
+    color: #c8aa6e;
+    font-size: 18px;
+    margin: 0 0 12px;
+}
+.check-btn {
+    background: transparent;
+    color: #c8aa6e;
+    border: 1px solid #c8aa6e;
+    padding: 6px 16px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-family: 'Segoe UI', sans-serif;
+    font-size: 13px;
+    margin-bottom: 12px;
+}
+.status {
+    font-size: 13px;
+    color: #a09b8c;
+    margin-bottom: 12px;
+}
+.mod-row {
+    border: 1px solid #333;
+    border-radius: 4px;
+    padding: 12px;
+    margin-bottom: 8px;
+}
+.mod-name {
+    font-weight: bold;
+    font-size: 14px;
+}
+.mod-author {
+    font-size: 12px;
+    color: #a09b8c;
+}
+.mod-meta {
+    font-size: 12px;
+    color: #a09b8c;
+    margin: 4px 0;
+}
+.open-btn {
+    background: transparent;
+    color: #c8aa6e;
+    border: 1px solid #c8aa6e;
+    padding: 4px 12px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-family: 'Segoe UI', sans-serif;
+    font-size: 12px;
+    margin-top: 8px;
+}
+</style>
+</head>
+<body>
+<div class="container">
+    <h1>Installed from RuneForge</h1>
+    <button class="check-btn" id="checkBtn">Check for updates</button>
+    <div class="status" id="status"></div>
+    <div id="modsList"></div>
+</div>
+<script>
+function setup() {
+    pywebview.api.load().then(function(result) {
+        var status = document.getElementById("status");
+        if (!result.success) {
+            status.textContent = result.error;
+            return;
+        }
+        var mods = result.mods || [];
+        if (mods.length === 0) {
+            status.textContent = "Nothing installed from the store yet";
+            return;
+        }
+        var list = document.getElementById("modsList");
+        for (var i = 0; i < mods.length; i++) {
+            var mod = mods[i];
+            var row = document.createElement("div");
+            row.className = "mod-row";
+            row.id = mod.slug || "";
+
+            var name = document.createElement("div");
+            name.className = "mod-name";
+            name.textContent = mod.name || "";
+            row.appendChild(name);
+
+            var author = document.createElement("div");
+            author.className = "mod-author";
+            author.textContent = "by " + (mod.author || "");
+            row.appendChild(author);
+
+            if (mod.version) {
+                var ver = document.createElement("div");
+                ver.className = "mod-meta";
+                ver.textContent = "version " + mod.version;
+                row.appendChild(ver);
+            }
+
+            if (mod.installedAt) {
+                var date = document.createElement("div");
+                date.className = "mod-meta";
+                var datePart = mod.installedAt.split("T")[0];
+                date.textContent = "installed " + datePart;
+                row.appendChild(date);
+            }
+
+            if (mod.fileName) {
+                var file = document.createElement("div");
+                file.className = "mod-meta";
+                file.textContent = mod.fileName;
+                row.appendChild(file);
+            }
+
+            if (mod.pageUrl) {
+                var btn = document.createElement("button");
+                btn.className = "open-btn";
+                btn.textContent = "Open page";
+                btn.addEventListener("click", function() {
+                    pywebview.api.open_page(mod.pageUrl);
+                });
+                row.appendChild(btn);
+            }
+
+            list.appendChild(row);
+        }
+    }).catch(function(err) {
+        document.getElementById("status").textContent = err;
+    });
+}
+
+if (window.pywebview && window.pywebview.api && window.pywebview.api.load) {
+    setup();
+} else {
+    window.addEventListener("pywebviewready", setup, { once: true });
+}
+</script>
+</body>
+</html>"""
 
 
 class ModStore:
@@ -395,7 +581,12 @@ class ModStore:
             log.info(f"[ModStore] Install link refused: {_redact(uri)}")
 
     def show_installed(self):
-        log.info("[ModStore] Installed view requested")
+        if getattr(self, "_installed_open", False):
+            return
+        self._installed_open = True
+        api = _InstalledApi(self)
+        window = webview.create_window("Rose - Installed mods", html=INSTALLED_HTML, js_api=api, width=760, height=620)
+        window.events.closed += lambda: setattr(self, "_installed_open", False)
 
     def show_status(self, text):
         self._status = text
