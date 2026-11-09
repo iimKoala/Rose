@@ -545,8 +545,9 @@ def switch_to_account(account_id: str, progress: Callable[[str], None] = lambda 
 
         if not _wait(signed_in_or_refused, 120):
             return False, "Sign-in not finished. Check the Riot Client."
+        signed_in_at = time.monotonic()
         if problem:
-            log.warning(f"[AccountLogin] The Riot Client refused the sign-in ({_auth_state().get('error')})")
+            log.warning(f"[AccountLogin] The Riot Client refused the sign-in ({_auth_state().get('error') or 'no reason given'})")
             if "Wrong username or password" in problem[0]:
                 get_account_manager().set_login_error(account.id, "wrong_login")
             return False, problem[0]
@@ -559,6 +560,8 @@ def switch_to_account(account_id: str, progress: Callable[[str], None] = lambda 
         get_account_manager().set_login_error(account.id, "")  # this login works
         progress("Starting League...")
         log.info(f"[AccountLogin] Switched to account {account.id}")
+        # Nov 9 Riot Client logs: League started ~4 s after a sign-in opened as "unknown player" 6 times in 7; 7.5 s or later it loaded
+        time.sleep(max(0.0, 15.0 - (time.monotonic() - signed_in_at)))
         return _start_league_for(account)
     except Exception as e:
         log.error(f"[AccountLogin] Switch failed: {e}")
