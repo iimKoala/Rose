@@ -130,4 +130,6 @@ In Rose source: add "Mod store" to the tray menu (utils/integration/tray_manager
   dateModified inside "@graph"; odd JSON-LD shapes no longer stop the check; "Open page" and "Update" buttons each
   open their own mod (a shared `var` in a loop made them all open the last one; use forEach).
 - 80: Continue added both buttons from exact code in the prompt. Fix: two tray lines got extra indentation.
-- Known limit: Update = Install again, which keeps both copies (see the home test list, decision 5).
+- 81 (your call, Nov 8: Update replaces the old copy): after the new copy passes LTK Manager's check, earlier
+  copies of the same RuneForge mod (same slug) in the same champion or category folder are removed with Rose's
+  own delete. Fix: delete by Rose's mod name (no extension); the full file name left the old skin-target entry.

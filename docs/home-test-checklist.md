@@ -25,12 +25,11 @@ account panel: cards should slide in, removed accounts should stay removed.
    "Installed <name> - LTK Manager: healthy" (or say what it fixed or why it refused).
 3. Open a **map / font / announcer** mod and press **Download** instead. Same window; pick the category.
 4. Press **Installed && updates**: both mods listed. Press **Check for updates**: each says "Up to date".
-5. In League, check the skin mod works in champ select as usual.
+5. Update test: open the skin mod's page again and press **Install** again (same champion and skin). The bar
+   should say "Installed <name> (old copy replaced) - LTK Manager: ...", and Installed && updates should still
+   show it once. The old copy is removed only after the new one passes LTK Manager's check.
+6. In League, check the skin mod works in champ select as usual. If you had picked the old copy for a skin in
+   Rose, pick the new one once.
 
 If anything goes wrong: tray > Open Logs folder > send me the newest `mod_store_*.log` (it never contains the
 signed download links).
-
-## 5. One decision for you
-Updating a mod = pressing Install again on its page. Rose then keeps **both** copies ("Name" and "Name (2)").
-Should Update replace the old copy automatically (old one removed only after the new one passes LTK Manager's
-check), or keep both and let you delete the old one?

@@ -99,16 +99,39 @@ class ModStoreHandlersMixin:
             sha256 = hashlib.sha256(path.read_bytes()).hexdigest()
             kept = self._check_imported_mods([item], errors, remove, skins=skins)
 
+            replaced = 0
             if kept:
-                self.mod_storage.write_origin(Path(kept[0]["path"]), {**origin, "installedAt": datetime.now(timezone.utc).isoformat(), "sha256": sha256})
+                new_path = Path(kept[0]["path"])
+                self.mod_storage.write_origin(new_path, {**origin, "installedAt": datetime.now(timezone.utc).isoformat(), "sha256": sha256})
+                replaced = self._remove_older_store_copies(new_path, origin, remove)
 
-            self._send_mod_store_response(payload, {"type": "mod-store-install-response", "success": bool(kept), "modName": item["modName"], "health": kept[0].get("health") if kept else None, "error": errors[0]["error"] if errors else None})
+            self._send_mod_store_response(payload, {"type": "mod-store-install-response", "success": bool(kept), "modName": item["modName"], "health": kept[0].get("health") if kept else None, "replaced": replaced, "error": errors[0]["error"] if errors else None})
         except Exception as e:
             log.exception("mod-store-install failed")
             self._send_mod_store_response(payload, {"type": "mod-store-install-response", "success": False, "error": str(e)})
         finally:
             if path is not None:
                 path.unlink(missing_ok=True)
+
+    def _remove_older_store_copies(self, new_path: Path, origin: dict, remove) -> int:
+        """Update = Install again: once the new copy passed LTK Manager's check, remove earlier copies of the same store mod from the same folder."""
+        slug = origin.get("slug")
+        if not slug:
+            return 0
+        removed = 0
+        for old in list(new_path.parent.iterdir()):
+            if old == new_path or old.suffix.lower() not in (".fantome", ".zip", ".modpkg"):
+                continue
+            note = self.mod_storage.read_origin(old)
+            if not note or note.get("source") != origin.get("source") or note.get("slug") != slug:
+                continue
+            try:
+                if remove({"modName": old.stem}):  # Rose names a stored mod without its extension; the full name leaves its skin-target entry behind
+                    removed += 1
+                    log.info("Replaced older copy %s", old.name)
+            except Exception as e:
+                log.warning("Couldn't remove older copy %s: %s", old.name, e)
+        return removed
 
     def _handle_mod_store_skins(self, payload: dict) -> None:
         """List available skins from the mod store."""

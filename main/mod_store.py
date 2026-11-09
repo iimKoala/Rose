@@ -868,7 +868,7 @@ class ModStore:
         # 9) Result
         if result.get("success"):
             health = (result.get("health") or {}).get("health") or "checked"
-            self.show_status("Installed " + name + " - LTK Manager: " + health)
+            self.show_status("Installed " + name + (" (old copy replaced)" if result.get("replaced") else "") + " - LTK Manager: " + health)
         else:
             self.show_status("Not installed: " + str(result.get("error")))
 
