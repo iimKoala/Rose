@@ -124,7 +124,7 @@ const TIER_COLORS = {
 
 var cardEls = new Map();
 var allAccounts = [];
-var loginAccount, spinTween, pulseTween;
+var loginAccount, spinTween, pulseTween, innerSpinTween;
 var editingId = null;
 var removingId = null;
 
@@ -487,14 +487,20 @@ window.showLogin = function(account) {
   document.getElementById("login-progress").style.width = "0%";
   var diamond = document.getElementById("login-diamond");
   var emblem = document.getElementById("login-emblem");
+  gsap.set(emblem, { filter: "drop-shadow(0 0 0px rgba(200,170,110,0))" });
   emblem.style.display = "none";
   diamond.style.display = "";
   gsap.killTweensOf(diamond);
   if (spinTween) spinTween.kill();
   if (pulseTween) pulseTween.kill();
+  if (innerSpinTween) innerSpinTween.kill();
   gsap.set(diamond, { rotation: 0, scale: 1 });
+  gsap.set("#login-diamond-inner", { rotation: 0 });
+  document.getElementById("login-diamond-inner").style.display = "";
+  document.querySelector(".login-diamond-wrap").style.display = "";
   spinTween = gsap.to(diamond, { rotation: 360, duration: 4, ease: "none", repeat: -1 });
   pulseTween = gsap.to(diamond, { scale: 1.08, yoyo: true, repeat: -1, duration: 1.2, ease: "sine.inOut" });
+  innerSpinTween = gsap.to("#login-diamond-inner", { rotation: -360, duration: 3, ease: "none", repeat: -1 });
   var overlay = document.getElementById("login-screen");
   overlay.style.display = "flex";
   gsap.fromTo(overlay, { opacity: 0 }, { opacity: 1, duration: 0.3 });
@@ -525,6 +531,7 @@ window.setStep = function(message) {
 window.finishLogin = function(ok, message) {
   if (spinTween) spinTween.kill();
   if (pulseTween) pulseTween.kill();
+  if (innerSpinTween) innerSpinTween.kill();
   var diamond = document.getElementById("login-diamond");
   var emblem = document.getElementById("login-emblem");
   if (ok) {
@@ -532,9 +539,12 @@ window.finishLogin = function(ok, message) {
     if (tier && tier !== "UNRANKED") {
       gsap.set(diamond, { rotation: 0, scale: 1 });
       diamond.style.display = "none";
+      document.getElementById("login-diamond-inner").style.display = "none";
+      document.querySelector(".login-diamond-wrap").style.display = "none";
       emblem.src = "emblems/" + tier.toLowerCase() + ".png";
       emblem.style.display = "block";
       gsap.fromTo(emblem, { scale: 0.6 }, { scale: 1, duration: 0.5, ease: "back.out(1.7)" });
+      gsap.fromTo(emblem, { filter: "drop-shadow(0 0 0px rgba(200,170,110,0))" }, { filter: "drop-shadow(0 0 24px rgba(200,170,110,0.55))", duration: 0.8, ease: "power2.out" });
     }
     document.getElementById("login-title").textContent = "YOU'RE IN!";
     var stepEls = document.querySelectorAll(".login-step");
@@ -553,6 +563,8 @@ window.finishLogin = function(ok, message) {
 };
 
 function hideLogin() {
+  var emblem = document.getElementById("login-emblem");
+  gsap.set(emblem, { filter: "drop-shadow(0 0 0px rgba(200,170,110,0))" });
   var overlay = document.getElementById("login-screen");
   gsap.to(overlay, { opacity: 0, duration: 0.3, onComplete: function() {
     overlay.style.display = "none";

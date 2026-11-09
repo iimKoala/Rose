@@ -59,9 +59,14 @@
   <div id="login-screen">
     <div class="login-card">
       <div class="login-left">
-        <svg id="login-diamond" class="login-diamond" viewBox="0 0 100 100">
-          <polygon points="50,5 95,50 50,95 5,50" fill="none" stroke="var(--gold)" stroke-width="2"/>
-        </svg>
+        <div class="login-diamond-wrap">
+          <svg id="login-diamond" class="login-diamond" viewBox="0 0 100 100">
+            <polygon points="50,5 95,50 50,95 5,50" fill="none" stroke="var(--gold)" stroke-width="2"/>
+          </svg>
+          <svg id="login-diamond-inner" class="login-diamond-inner" viewBox="0 0 100 100">
+            <polygon points="50,5 95,50 50,95 5,50" fill="none" stroke="var(--gold)" stroke-width="2"/>
+          </svg>
+        </div>
         <img id="login-emblem" class="login-emblem" src="" alt="" style="display:none">
         <div id="login-title">LOGGING IN</div>
         <div id="login-name"></div>
