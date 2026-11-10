@@ -1592,7 +1592,7 @@
     }
     updateSettingsForm();
     // Badge count should reflect what's actually in diagnostics (and not change while dragging sliders).
-    const localCount = Array.isArray(diagnosticsState.errors) ? diagnosticsState.errors.length : 0;
+    const localCount = currentSessionErrors().length;
     if (localCount > 0) {
       updateErrorBadges(true, localCount);
     } else {
@@ -1600,14 +1600,14 @@
     }
     // If backend reports errors but we don't have the list yet, fetch it once so we can
     // show per-category guidance and clear it after Save (not while dragging).
-    if (payload.hasErrors && (!Array.isArray(diagnosticsState.errors) || diagnosticsState.errors.length === 0)) {
+    if (payload.hasErrors && localCount === 0) {
       requestDiagnostics();
     }
     log("info", "Settings data received", currentSettings);
   }
 
   let diagnosticsDialog = null;
-  let diagnosticsState = { errors: [], path: "", settingsSnapshot: null, baseSkinStats: null };
+  let diagnosticsState = { errors: [], path: "", settingsSnapshot: null, baseSkinStats: null, sessionStart: null };
   let errorBadgeState = { hasErrors: false, count: 0 };
   let _badgeObserverStarted = false;
   let _pendingSave = null;
@@ -1616,6 +1616,12 @@
 
   function _clamp(n, min, max) {
     return Math.max(min, Math.min(max, n));
+  }
+
+  // Errors from this run of Rose: an earlier session's don't light up Troubleshooting
+  function currentSessionErrors() {
+    const errors = Array.isArray(diagnosticsState.errors) ? diagnosticsState.errors : [];
+    return errors.filter((e) => e?.thisSession !== false);
   }
 
   function _diagnosticsCategory(e) {
@@ -1726,8 +1732,10 @@
       path: payload.path || "",
       settingsSnapshot: snapshot,
       baseSkinStats: payload.baseSkinStats || null,
+      sessionStart: typeof payload.sessionStart === "number" ? payload.sessionStart : null,
     };
-    updateErrorBadges(diagnosticsState.errors.length > 0, diagnosticsState.errors.length);
+    const current = currentSessionErrors();
+    updateErrorBadges(current.length > 0, current.length);
     renderDiagnosticsDialog();
     renderThresholdBenchmark();
   }
@@ -4211,6 +4219,14 @@
     nameEl.style.whiteSpace = "nowrap";
     infoWrapper.appendChild(nameEl);
 
+    if (mod.missing) {
+      nameEl.style.opacity = "0.6";
+      const missingEl = document.createElement("div");
+      missingEl.textContent = t("Missing - add it again");
+      missingEl.style.cssText = "color:#a09b8c;font-size:11px;font-style:italic;flex:0 0 auto;";
+      infoWrapper.appendChild(missingEl);
+    }
+
     row.appendChild(infoWrapper);
 
     const actions = document.createElement("div");
@@ -4686,7 +4702,7 @@
       const key = mod.name;
       renderModRow(
         listContainer,
-        { name: mod.name, displayName: mod.displayName, selected: selection.has(key) },
+        { name: mod.name, displayName: mod.displayName, missing: mod.missing, selected: selection.has(key) },
         (deleteButton) => {
           deleteButton.disabled = true;
           deleteButton.textContent = t("Deleting...");
@@ -5048,24 +5064,8 @@
     const card = overlay.querySelector(".rose-mod-import-card");
     const lines = [
       ...errors.map((item) => ({ className: "is-error", text: importErrorText(item, several) })),
-      // What LTK Manager's check repaired in a mod it kept (check_mod in overlay_manager.py)
-      ...imported
-        .filter((item) => item && item.health && item.health.repaired > 0)
-        .map((item) => ({
-          className: "is-repaired",
-          text: several
-            ? t("LTK Manager repaired {name}.", { name: item.modName || item.fileName || "" })
-            : t("LTK Manager repaired this mod."),
-        })),
-      // A skin Rose wrote again so LTK Manager does not take it for a skinhack (_fix_base_skin in message_handler.py)
-      ...imported
-        .filter((item) => item && item.baseSkin)
-        .map((item) => ({
-          className: "is-repaired",
-          text: several
-            ? t("Rose adjusted {name} so LTK Manager won't treat it as a skinhack.", { name: item.modName || item.fileName || "" })
-            : t("Rose adjusted this mod so LTK Manager won't treat it as a skinhack."),
-        })),
+      ...ltkCheckRepairedLines(imported, several),
+      ...baseSkinAdjustedLines(imported, several),
     ];
     if (lines.length) {
       overlay.classList.add("has-notes");
@@ -5091,6 +5091,29 @@
       return;
     }
     modImportTimer = setTimeout(hideModImportLoading, lines.length ? MOD_IMPORT_DONE_MS * 2 : MOD_IMPORT_DONE_MS);
+  }
+
+  function ltkCheckRepairedLines(imported, several) {
+    return imported
+      .filter((item) => item && item.health && item.health.repaired > 0)
+      .map((item) => ({
+        className: "is-repaired",
+        text: several
+          ? t("LTK Manager repaired {name}.", { name: item.modName || item.fileName || "" })
+          : t("LTK Manager repaired this mod."),
+      }));
+  }
+
+  // A skin Rose wrote again so LTK Manager does not take it for a skinhack (_fix_base_skin in message_handler.py)
+  function baseSkinAdjustedLines(imported, several) {
+    return imported
+      .filter((item) => item && item.baseSkin)
+      .map((item) => ({
+        className: "is-repaired",
+        text: several
+          ? t("Rose adjusted {name} so LTK Manager won't treat it as a skinhack.", { name: item.modName || item.fileName || "" })
+          : t("Rose adjusted this mod so LTK Manager won't treat it as a skinhack."),
+      }));
   }
 
   // A failed import's line: LTK Manager's refusals (_rejected_import in message_handler.py) in the
@@ -5319,8 +5342,40 @@
     if (!body || !foot) return;
 
     const errors = Array.isArray(diagnosticsState.errors) ? diagnosticsState.errors : [];
+    // In a screenshot, this line says which run of Rose the errors belong to
+    const language = String(window.RoseI18n?.language || "en").replace("_", "-");
+    const formatTime = (seconds, options) => {
+      try {
+        return new Date(seconds * 1000).toLocaleString(language, options);
+      } catch (e) {
+        return new Date(seconds * 1000).toLocaleString(undefined, options);
+      }
+    };
+    const timeAgo = (seconds) => {
+      const elapsed = Math.max(0, Date.now() / 1000 - seconds);
+      const [value, unit] =
+        elapsed < 3600 ? [Math.max(1, Math.round(elapsed / 60)), "minute"]
+        : elapsed < 86400 ? [Math.round(elapsed / 3600), "hour"]
+        : [Math.round(elapsed / 86400), "day"];
+      try {
+        return new Intl.RelativeTimeFormat(language, { numeric: "auto" }).format(-value, unit);
+      } catch (e) {
+        return new Intl.RelativeTimeFormat("en", { numeric: "auto" }).format(-value, unit);
+      }
+    };
+    const sessionStart = diagnosticsState.sessionStart;
+    const sessionHtml =
+      typeof sessionStart === "number"
+        ? `<div style="opacity:0.75; margin-bottom:8px;">${escapeHtml(
+            t("This session: Rose v{version}, started {time}", {
+              version: currentSettings?.version || "?",
+              time: formatTime(sessionStart, { dateStyle: "short", timeStyle: "short" }),
+            })
+          )}</div>`
+        : "";
     if (errors.length === 0) {
       body.innerHTML = `
+        ${sessionHtml}
         <div style="opacity:0.85; margin-bottom:8px;">${escapeHtml(t("No recent errors."))}</div>
         <div style="opacity:0.75;">${escapeHtml(t("If something feels off, open the logs folder and share the latest log in a discord ticket."))}</div>
       `.trim();
@@ -5540,6 +5595,7 @@
             ltk_admin: () => t(LTK_ADMIN_FIX),
             delivery: () => t("Fix: LTK Manager could not download its patcher: LTK's delivery service refused the request (the reason above). Rose cannot change that. Retry later, or from another network (without a VPN or proxy)."),
             delivery_unreachable: () => t("Fix: LTK Manager could not connect to LTK's delivery service (patcher.leaguetoolkit.dev) to download its patcher: something on your PC or network blocks it. Allow ltk-manager.exe through your firewall and antivirus, turn off any VPN, proxy or DNS blocker, then retry."),
+            patcher_outdated: () => t("Fix: LTK Manager is out of date: its patcher does not support this League patch. Open LTK Manager from the Start menu, install the update it offers, then close it (also from the system tray) and retry. If it is already up to date, it has not caught up with this League patch yet: retry after its next update."),
             corrupt: () => t("Fix: League could not read a file of the overlay, most often a mod made for an older patch. Turn your mods off, then back on one at a time to find it. LTK Manager's incident file (named above) lists the mods it suspects."),
             incident: () => t("Fix: LTK Manager's incident file (named above) says what went wrong in the game and which mods it suspects."),
             not_attached: () => t("Fix: LTK Manager's patcher found the game but could not get into it, so the game ran without skins. Check that League and the Riot Client are not set to run as administrator and that your antivirus does not block LTK Manager, then retry."),
@@ -5564,18 +5620,22 @@
       };
 
       const headerHtml = `
+        ${sessionHtml}
         <div style="display:flex; flex-direction:column; gap:4px; margin-bottom:10px;">
           <div style="font-weight:700;">${escapeHtml(t("Errors (most recent first)"))}</div>
           <div style="opacity:0.75;">${escapeHtml(t("Tip: after changing a setting, click {save}, then retry.")).replace("{save}", `<span style="font-weight:700;">${escapeHtml(t("Save"))}</span>`)}</div>
         </div>
       `.trim();
 
-      const itemsHtml = errors
-        .map((e, idx) => {
+      const itemHtml = (e, idx, earlier) => {
           const ts = String(e?.ts || "").trim();
+          const at = typeof e?.at === "number" ? e.at : null;
+          // This session's: the date and time (Rose runs for days, and a setup problem
+          // can be carried from an earlier session). An earlier one's: how long ago, the date on hover
+          const when = at == null ? ts : earlier ? timeAgo(at) : formatTime(at, { dateStyle: "short", timeStyle: "short" });
           const desc = describe(e);
           const title = escapeHtml(desc.title);
-          const tsHtml = ts ? `<span style="opacity:0.75;">${escapeHtml(ts)}</span>` : "";
+          const tsHtml = when ? `<span style="opacity:0.75;" title="${escapeHtml(ts)}">${escapeHtml(when)}</span>` : "";
 
           const detailsHtml = (desc.details || [])
             .map((d) => `<li style="margin:2px 0;">${escapeHtml(d)}</li>`)
@@ -5598,10 +5658,27 @@
               }
             </div>
           `.trim();
-        })
-        .join("");
+        };
 
-      body.innerHTML = `${headerHtml}${itemsHtml}`;
+      const current = errors.filter((e) => e?.thisSession !== false);
+      const earlier = errors.filter((e) => e?.thisSession === false);
+      const currentHtml = current.length
+        ? current.map((e, idx) => itemHtml(e, idx, false)).join("")
+        : `<div style="opacity:0.85; margin-bottom:8px;">${escapeHtml(t("No errors in this session."))}</div>`;
+      // Stays open across the refreshes while the user reads it
+      const earlierOpen = !!body.querySelector("#rose-diagnostics-earlier")?.open;
+      const earlierHtml = earlier.length
+        ? `
+          <details id="rose-diagnostics-earlier" style="margin-top:6px; opacity:0.6;"${earlierOpen ? " open" : ""}>
+            <summary style="cursor:pointer; margin-bottom:6px;">${escapeHtml(
+              t("Earlier sessions ({count}), not from this run of Rose", { count: earlier.length })
+            )}</summary>
+            ${earlier.map((e, idx) => itemHtml(e, idx, true)).join("")}
+          </details>
+        `.trim()
+        : "";
+
+      body.innerHTML = `${headerHtml}${currentHtml}${earlierHtml}`;
       body.querySelectorAll(".rose-diagnostics-delete").forEach((btn) => {
         btn.addEventListener("click", () => deleteDiagnostics([btn.dataset.key]));
       });
