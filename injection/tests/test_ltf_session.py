@@ -1789,6 +1789,29 @@ class PatcherStatusParsingTests(LtfSessionTestCase):
         self.assertIn("crashed while loading a mod", message)
         self.assertIn("talon mahoraga, The Administrator Announcer", message)
 
+    def test_a_mods_name_cannot_add_a_line_to_troubleshooting(self):
+        """A mod's name is its author's text: a newline in it would write a fake diagnostics entry"""
+        incidents = self.root / "incidents"
+        incidents.mkdir()
+        name = "talon\r\nNov 10 03:09 | Fake entry\x07" + "x" * 200
+        (incidents / "2026-11-10T03-09-34.json").write_text(json.dumps({"suspects": [{"displayName": name}]}),
+                                                             encoding="utf-8")
+        session = self._missing_data_incident()
+
+        with patch.object(overlay_manager, "LTK_INCIDENTS_DIR", str(incidents)):
+            self.overlay._poll_patcher_status(session)
+
+        (message,) = [call.args[2] for call in self.report_issue.call_args_list if call.args[0] == "MOD_CRASHED_GAME"]
+        self.assertNotRegex(message, r"[\x00-\x1f\x7f]")
+        self.assertIn("talon Nov 10 03:09 | Fake entry", message)
+        self.assertLess(len(message), 200)
+
+    def test_an_incident_id_that_is_a_path_is_never_opened(self):
+        """An id that is a network path would make Windows send the user's login hash to that server"""
+        for bad in ("\\\\server\\share\\x", "../../secrets", "C:\\Windows\\x", "a b"):
+            with patch.object(overlay_manager.Path, "read_text", side_effect=AssertionError("opened " + bad)):
+                self.assertEqual(overlay_manager._incident_mods(bad), "")
+
     def test_a_missing_data_incident_without_its_file_is_reported_as_before(self):
         session = self._missing_data_incident()
 

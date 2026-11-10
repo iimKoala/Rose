@@ -182,12 +182,16 @@ def _verdict_summary(verdict: dict) -> str:
 
 def _incident_mods(incident_id: str) -> str:
     """The mods LTK Manager's incident file lists as in the game (its "suspects"), up to 3; "" if unknown."""
+    if not re.fullmatch(r"[0-9A-Za-z_-]+", incident_id):  # an id like 2026-11-10T03-09-34, never a path
+        return ""
     path = Path(os.path.expandvars(LTK_INCIDENTS_DIR)) / f"{incident_id}.json"
     try:
         suspects = json.loads(path.read_text(encoding="utf-8")).get("suspects") or []
     except (OSError, ValueError, AttributeError):
         return ""
-    names = [str(s.get("displayName") or "").strip() for s in suspects if isinstance(s, dict)]
+    # Mod names are the mod authors' text: no control characters (a newline would fake a Troubleshooting entry)
+    names = [re.sub(r"[\x00-\x1f\x7f]+", " ", str(s.get("displayName") or "")).strip()[:80]
+             for s in suspects if isinstance(s, dict)]
     names = [name for name in names if name]
     return ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
 
