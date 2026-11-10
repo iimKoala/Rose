@@ -93,6 +93,7 @@ BACKGROUND_MESSAGE_TYPES = frozenset({
     "mod-store-health",  # Rose's checker on every installed store mod: seconds each
     "mod-store-fix",
     "mod-store-open",
+    "mod-store-delete",
 })
 
 

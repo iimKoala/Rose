@@ -401,6 +401,13 @@ class _InstalledApi:
         except Exception as e:
             return {"success": False, "error": str(e)}
 
+    def delete_mod(self, identity):
+        """Delete one installed mod and its store note, as Rose's own mod list does."""
+        try:
+            return self._store.request_rose("mod-store-delete", {"identity": str(identity)}, timeout=60)
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
     def open_page(self, url):
         if _is_runeforge(url):
             self._store.window.load_url(url)
@@ -529,23 +536,71 @@ h1 {
     margin-bottom: 12px;
 }
 .mod-row {
-    border: 1px solid #333;
-    border-radius: 4px;
+    display: flex;
+    gap: 14px;
+    background: #0a1428;
+    border: 1px solid #1e2328;
+    border-radius: 6px;
     padding: 12px;
-    margin-bottom: 8px;
+    margin-bottom: 10px;
+    transition: border-color 0.15s ease;
+}
+.mod-row:hover {
+    border-color: #785a28;
+}
+.mod-thumb {
+    flex: 0 0 72px;
+    width: 72px;
+    height: 72px;
+    border-radius: 4px;
+    object-fit: cover;
+    background: #1e2328;
+}
+.mod-thumb.placeholder {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 28px;
+    font-weight: bold;
+    color: #785a28;
+    background: linear-gradient(135deg, #1e2328, #0a1428);
+}
+.mod-body {
+    flex: 1;
+    min-width: 0;
 }
 .mod-name {
     font-weight: bold;
-    font-size: 14px;
+    font-size: 15px;
+    color: #f0e6d2;
 }
-.mod-author {
-    font-size: 12px;
-    color: #a09b8c;
+.mod-kind {
+    display: inline-block;
+    margin-left: 8px;
+    padding: 1px 6px;
+    border: 1px solid #463714;
+    border-radius: 3px;
+    font-size: 11px;
+    font-weight: normal;
+    color: #c8aa6e;
+    vertical-align: middle;
 }
 .mod-meta {
     font-size: 12px;
     color: #a09b8c;
     margin: 4px 0;
+}
+.mod-actions {
+    display: flex;
+    gap: 8px;
+}
+.open-btn.danger-btn {
+    color: #e84057;
+    border-color: #e84057;
+}
+.open-btn.danger-btn.confirm {
+    background: #e84057;
+    color: #010a13;
 }
 .open-btn {
     background: transparent;
@@ -596,6 +651,46 @@ h1 {
     <div id="modsList"></div>
 </div>
 <script>
+var KIND_LABELS = {skins: "Skin", maps: "Map", fonts: "Font", announcers: "Announcer", ui: "UI", vfx: "VFX",
+                   sfx: "Sound", voiceover: "Voice", loading_screen: "Loading screen", others: "Other"};
+
+// Delete asks for a second click within 4 s, then removes the mod and its card
+function deleteButton(card, mod) {
+    var btn = document.createElement("button");
+    btn.className = "open-btn danger-btn";
+    btn.textContent = "Delete";
+    var armed = null;
+    btn.addEventListener("click", function() {
+        if (!armed) {
+            btn.className = "open-btn danger-btn confirm";
+            btn.textContent = "Click again to delete";
+            armed = setTimeout(function() {
+                armed = null;
+                btn.className = "open-btn danger-btn";
+                btn.textContent = "Delete";
+            }, 4000);
+            return;
+        }
+        clearTimeout(armed);
+        armed = null;
+        btn.disabled = true;
+        btn.textContent = "Deleting...";
+        pywebview.api.delete_mod(mod.identity).then(function(result) {
+            var status = document.getElementById("status");
+            if (result.success) {
+                card.parentNode.removeChild(card);
+                status.textContent = "Deleted " + (mod.name || result.modName);
+            } else {
+                btn.disabled = false;
+                btn.className = "open-btn danger-btn";
+                btn.textContent = "Delete";
+                status.textContent = "Couldn't delete " + (mod.name || "it") + ": " + result.error;
+            }
+        });
+    });
+    return btn;
+}
+
 function setup() {
     pywebview.api.load().then(function(result) {
         var status = document.getElementById("status");
@@ -610,43 +705,48 @@ function setup() {
         }
         var list = document.getElementById("modsList");
         mods.forEach(function(mod) {
+            var card = document.createElement("div");
+            card.className = "mod-row";
+
+            var thumb = document.createElement(mod.image ? "img" : "div");
+            thumb.className = mod.image ? "mod-thumb" : "mod-thumb placeholder";
+            if (mod.image) {
+                thumb.src = mod.image;
+                thumb.alt = "";
+            } else {
+                thumb.textContent = (mod.name || "?").charAt(0).toUpperCase();
+            }
+            card.appendChild(thumb);
+
+            // The body holds the health line (found by the mod's identity) and the update line (by its slug:
+            // the same store mod can be installed twice, as a map and as an other mod)
             var row = document.createElement("div");
-            row.className = "mod-row";
-            row.id = mod.slug || "";
+            row.className = "mod-body";
+            row.id = mod.identity || mod.slug || "";
+            row.setAttribute("data-slug", mod.slug || "");
             row.setAttribute("data-page-url", mod.pageUrl || "");
 
             var name = document.createElement("div");
             name.className = "mod-name";
             name.textContent = mod.name || "";
+            if (mod.kind) {
+                var kind = document.createElement("span");
+                kind.className = "mod-kind";
+                kind.textContent = KIND_LABELS[mod.kind] || mod.kind;
+                name.appendChild(kind);
+            }
             row.appendChild(name);
 
-            var author = document.createElement("div");
-            author.className = "mod-author";
-            author.textContent = "by " + (mod.author || "");
-            row.appendChild(author);
+            var meta = document.createElement("div");
+            meta.className = "mod-meta";
+            var parts = mod.author ? ["by " + mod.author] : [];
+            if (mod.version) parts.push("version " + mod.version);
+            if (mod.installedAt) parts.push("installed " + mod.installedAt.split("T")[0]);
+            meta.textContent = parts.join("  ·  ");
+            row.appendChild(meta);
 
-            if (mod.version) {
-                var ver = document.createElement("div");
-                ver.className = "mod-meta";
-                ver.textContent = "version " + mod.version;
-                row.appendChild(ver);
-            }
-
-            if (mod.installedAt) {
-                var date = document.createElement("div");
-                date.className = "mod-meta";
-                var datePart = mod.installedAt.split("T")[0];
-                date.textContent = "installed " + datePart;
-                row.appendChild(date);
-            }
-
-            if (mod.fileName) {
-                var file = document.createElement("div");
-                file.className = "mod-meta";
-                file.textContent = mod.fileName;
-                row.appendChild(file);
-            }
-
+            var actions = document.createElement("div");
+            actions.className = "mod-actions";
             if (mod.pageUrl) {
                 var btn = document.createElement("button");
                 btn.className = "open-btn";
@@ -654,10 +754,13 @@ function setup() {
                 btn.addEventListener("click", function() {
                     pywebview.api.open_page(mod.pageUrl);
                 });
-                row.appendChild(btn);
+                actions.appendChild(btn);
             }
+            actions.appendChild(deleteButton(card, mod));
+            row.appendChild(actions);
 
-            list.appendChild(row);
+            card.appendChild(row);
+            list.appendChild(card);
         });
         checkHealth();
     }).catch(function(err) {
@@ -713,7 +816,7 @@ function checkHealth() {
             return;
         }
         (result.mods || []).forEach(function(mod) {
-            var row = document.getElementById(mod.slug || "");
+            var row = document.getElementById(mod.identity || mod.slug || "");
             if (row) showHealth(row, mod);
         });
     });
@@ -731,27 +834,29 @@ document.getElementById("checkBtn").addEventListener("click", function() {
     pywebview.api.check_updates().then(function(results) {
         var n = 0;
         results.forEach(function(result) {
-            var row = document.getElementById(result.slug);
-            if (!row) return;
-            var line = document.createElement("div");
-            line.className = "update-line";
-            if (result.updateAvailable) {
-                line.className += " has-update";
-                line.textContent = "Update available";
-                var updateBtn = document.createElement("button");
-                updateBtn.className = "open-btn";
-                updateBtn.textContent = "Update";
-                updateBtn.addEventListener("click", function() {
-                    pywebview.api.open_page(row.getAttribute("data-page-url"));
-                });
-                line.appendChild(updateBtn);
-                n++;
-            } else if (result.error) {
-                line.textContent = result.error;
-            } else {
-                line.textContent = "Up to date";
-            }
-            row.appendChild(line);
+            // Every card of that store mod (it can be installed twice, as a map and as an other mod)
+            var rows = document.querySelectorAll('.mod-body[data-slug="' + CSS.escape(result.slug || "") + '"]');
+            Array.prototype.forEach.call(rows, function(row) {
+                var line = document.createElement("div");
+                line.className = "update-line";
+                if (result.updateAvailable) {
+                    line.className += " has-update";
+                    line.textContent = "Update available";
+                    var updateBtn = document.createElement("button");
+                    updateBtn.className = "open-btn";
+                    updateBtn.textContent = "Update";
+                    updateBtn.addEventListener("click", function() {
+                        pywebview.api.open_page(row.getAttribute("data-page-url"));
+                    });
+                    line.appendChild(updateBtn);
+                    n++;
+                } else if (result.error) {
+                    line.textContent = result.error;
+                } else {
+                    line.textContent = "Up to date";
+                }
+                row.appendChild(line);
+            });
         });
         if (n > 0) {
             status.textContent = n + " update(s) available";

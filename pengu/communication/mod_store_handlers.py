@@ -5,15 +5,21 @@ Mod Store message handlers
 Mixed into MessageHandler; kept separate so the mod store code stays in a small file.
 """
 
+import base64
 import hashlib
+import io
 import json
 import logging
 import re
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
+from PIL import Image
+
 from utils.core.paths import get_user_data_dir
+from utils.core.utilities import get_champion_id_from_skin_id
 
 log = logging.getLogger(__name__)
 
@@ -51,6 +57,7 @@ class ModStoreHandlersMixin:
             "mod-store-health": self._handle_mod_store_health,
             "mod-store-fix": self._handle_mod_store_fix,
             "mod-store-open": self._handle_mod_store_open,
+            "mod-store-delete": self._handle_mod_store_delete,
         }
         handler = routes.get(payload_type)
         if handler is None:
@@ -289,6 +296,53 @@ class ModStoreHandlersMixin:
             log.warning("mod-store-open failed: %s", e)
             self._send_mod_store_response(payload, {"type": "mod-store-open-response", "success": False, "error": str(e)})
 
+    def _store_thumbnail(self, mod) -> str:
+        """The mod's picture, small, as a PNG data URI ("" when it has none): its image beside the
+        manifest, else META/image.png in Rose's copy. Re-encoded, so the page never gets the mod's own file."""
+        try:
+            source = next((path for path in mod.image_paths() if path.exists()), None)
+            if source is not None:
+                data = source.read_bytes()
+            elif mod.rose_copy is not None and zipfile.is_zipfile(mod.rose_copy):
+                with zipfile.ZipFile(mod.rose_copy) as archive:
+                    name = next((n for n in archive.namelist() if n.lower() in ("meta/image.png", "meta/image.jpg")), None)
+                    if name is None or archive.getinfo(name).file_size > 20 * 1024 * 1024:
+                        return ""
+                    data = archive.read(name)
+            else:
+                return ""
+            with Image.open(io.BytesIO(data)) as image:
+                image.thumbnail((144, 144))
+                out = io.BytesIO()
+                image.convert("RGBA").save(out, "PNG")
+            return "data:image/png;base64," + base64.b64encode(out.getvalue()).decode("ascii")
+        except Exception as e:  # a picture must never break the list
+            log.debug("No picture for %s: %s", mod.name, e)
+            return ""
+
+    def _handle_mod_store_delete(self, payload: dict) -> None:
+        """Delete one mod installed from the store (the Installed list's Delete button), and its store note."""
+        try:
+            if self._ltk_wanted_by_game():
+                raise RuntimeError("Not during champion select or a game")
+            identity = str(payload.get("identity") or "")
+            mod = next((m for m, _ in self._store_mods() if m.identity == identity), None)
+            if mod is None:
+                raise RuntimeError("This mod is no longer installed")
+            if mod.kind == self.mod_storage.CATEGORY_SKINS:
+                deleted = self.mod_storage.delete_champion_mod(get_champion_id_from_skin_id(mod.storage_id),
+                                                               relative_path=mod.identity)
+            else:
+                deleted = self.mod_storage.delete_category_mod(mod.kind, mod.name)
+            if not deleted:
+                raise RuntimeError("Rose could not delete it (see Rose's log)")
+            mod.path(self.mod_storage.mods_root).with_suffix(self.mod_storage.ORIGIN_SIDECAR_SUFFIX).unlink(missing_ok=True)
+            log.info("Deleted store mod %s", mod.name)
+            self._send_mod_store_response(payload, {"type": "mod-store-delete-response", "success": True, "modName": mod.name})
+        except Exception as e:
+            log.warning("mod-store-delete failed: %s", e)
+            self._send_mod_store_response(payload, {"type": "mod-store-delete-response", "success": False, "error": str(e)})
+
     def _handle_mod_store_skins(self, payload: dict) -> None:
         """List available skins from the mod store."""
         from lcu.core.client import LCU
@@ -348,6 +402,8 @@ class ModStoreHandlersMixin:
                     "storedFile": str(mod.rose_copy) if mod.rose_copy else "",
                     "inLtkManager": bool(mod.ltk_id),
                     "identity": mod.identity,
+                    "kind": mod.kind,
+                    "image": self._store_thumbnail(mod),
                 })
             self._send_mod_store_response(payload, {"type": "mod-store-installed-response", "success": True, "mods": mods})
         except Exception as e:
