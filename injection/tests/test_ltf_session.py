@@ -8,7 +8,6 @@ import zipfile
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from injection.mods.mod_files import ModFiles
 from injection.overlay import overlay_manager
 from injection.overlay.overlay_manager import OverlayManager, ltk_failure_cause
 from injection.overlay.process_manager import ProcessManager
@@ -1016,7 +1015,6 @@ class PatcherStatusParsingTests(LtfSessionTestCase):
         self.assertEqual(self.reported_causes(), ["late"])
         self.assertIsNone(session["error"])
 
-
     def test_an_overlay_disabled_by_the_integrity_check_is_reported_once(self):
         """#432: LTK Manager turned the overlay off for a custom skin made of
         another skin's files, while Rose logged the injection as completed"""
@@ -1131,7 +1129,6 @@ class PatcherStatusParsingTests(LtfSessionTestCase):
         (reason,) = [call.args[2] for call in self.report_issue.call_args_list if call.args[0] == "LTF_FAILED"]
         self.assertIn("WAD Mount Failure (CorruptArchive", reason)
         self.assertIn("incidents\\2026-11-05T10-04-52.json", reason)
-
 
     def test_a_start_while_the_last_patcher_still_builds_waits_for_it(self):
         """#437: LTK Manager stops a patcher only after the overlay build it is

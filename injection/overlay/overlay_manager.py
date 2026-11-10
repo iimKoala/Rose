@@ -147,6 +147,8 @@ def restart_window_s() -> float:
     if value != value:  # NaN
         return RESTART_WINDOW_DEFAULT_S
     return max(RESTART_WINDOW_MIN_S, min(RESTART_WINDOW_MAX_S, value))
+
+
 PATCHER_READY_POLL_S = 0.25
 # While the patcher builds, a thread watches for the game and suspends it as
 # soon as the client creates it: the game guards its process (access denied)
@@ -199,6 +201,8 @@ def _rotate_launcher_log(path: Path) -> None:
             path.replace(path.with_name(path.stem + ".old.log"))
     except OSError:
         pass
+
+
 # The parent Windows recorded for the LTK Manager the launcher spawned
 LAUNCHER_PARENT_LINE = re.compile(r"parent pid = \d+ \(([^)]*)\)")
 LAUNCHER_SHELL_PARENT = "explorer.exe"
@@ -216,7 +220,6 @@ PATCHER_STOP_WAIT_S = 120.0
 CDP_READY_POLL_S = 0.5
 # ltk_launcher.exe exit codes (native/ltf/LeagueToolFlop-inj.cpp)
 LAUNCHER_EXIT_ALREADY_RUNNING = 5
-LAUNCHER_EXIT_NO_LIVE_INSTANCE = 6
 
 # LTK Manager needs free space in its own library for the imported mods: a
 # gigabyte is a conservative lower bound for a normal skin, while the extracted

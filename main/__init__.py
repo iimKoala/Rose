@@ -438,7 +438,7 @@ from state import AppStatus
 from utils.core.logging import get_logger, log_success
 from utils.core.issue_reporter import report_issue
 from utils.threading.thread_manager import create_daemon_thread
-from config import APP_VERSION, MAIN_LOOP_FORCE_QUIT_TIMEOUT_S, get_config_option, set_config_option
+from config import APP_VERSION, MAIN_LOOP_FORCE_QUIT_TIMEOUT_S, get_config_option
 from injection.config.config_manager import ConfigManager
 from injection.game.game_detector import GameDetector
 import time
@@ -601,6 +601,7 @@ def _update_registry_version() -> None:
         except Exception:
             pass
 
+
 def _schedule_restart() -> bool:
     """Spawn a detached helper that relaunches Rose after this process exits.
 
@@ -652,6 +653,7 @@ def _schedule_restart() -> bool:
     except Exception as e:
         log.error(f"Failed to schedule restart: {e}")
         return False
+
 
 def run_league_unlock(args: Optional[argparse.Namespace] = None,
                       injection_threshold: Optional[float] = None) -> None:

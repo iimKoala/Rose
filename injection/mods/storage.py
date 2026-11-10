@@ -46,6 +46,7 @@ log = get_logger()
 _INFO_KEY = "meta/info.json"
 _PREVIEW_IMAGES = (("META/image.png", ".png"), ("META/image.webp", ".webp"))
 
+
 def _folder_file_sizes(folder: Path) -> dict[str, int]:
     """{relative path: size} of every file under *folder*.
 
@@ -1389,9 +1390,6 @@ class ModStorageService:
             tuple(entries),
         )
         return list(entries)
-
-    def has_mods_for_skin(self, skin_id: int | str) -> bool:
-        return bool(self.list_mods_for_skin(skin_id))
 
     def categories_with_mods(self) -> List[str]:
         """Root categories holding at least one mod, in menu order."""

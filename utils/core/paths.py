@@ -200,14 +200,6 @@ def get_user_data_dir() -> Path:
         return _cached_user_data_dir
 
 
-def get_appdata_dir() -> Path:
-    """
-    Get the Rose AppData directory.
-    Alias for get_user_data_dir() for backwards compatibility.
-    """
-    return get_user_data_dir()
-
-
 def get_skins_dir() -> Path:
     """
     Get the skins directory path.
@@ -330,21 +322,6 @@ def get_asset_path(asset_name: str) -> Path:
         return invalid_asset
 
     return asset_path
-
-
-def ensure_write_permissions(path: Path) -> bool:
-    """
-    Ensure that the given path is writable.
-    Returns True if writable, False otherwise.
-    """
-    try:
-        # Try to create a test file
-        test_file = path / ".write_test"
-        test_file.touch()
-        test_file.unlink()
-        return True
-    except (OSError, PermissionError):
-        return False
 
 
 def get_detected_user_info() -> Tuple[str, str, bool]:
