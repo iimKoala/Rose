@@ -190,7 +190,7 @@ def _incident_mods(incident_id: str) -> str:
     except (OSError, ValueError, AttributeError):
         return ""
     # Mod names are the mod authors' text: no control characters (a newline would fake a Troubleshooting entry)
-    names = [re.sub(r"[\x00-\x1f\x7f]+", " ", str(s.get("displayName") or "")).strip()[:80]
+    names = [re.sub(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]+", " ", str(s.get("displayName") or "")).strip()[:80]
              for s in suspects if isinstance(s, dict)]
     names = [name for name in names if name]
     return ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")

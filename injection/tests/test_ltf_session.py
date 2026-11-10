@@ -1793,7 +1793,7 @@ class PatcherStatusParsingTests(LtfSessionTestCase):
         """A mod's name is its author's text: a newline in it would write a fake diagnostics entry"""
         incidents = self.root / "incidents"
         incidents.mkdir()
-        name = "talon\r\nNov 10 03:09 | Fake entry\x07" + "x" * 200
+        name = "talon\r\nNov 10 03:09 | Fake\x85entry\u2028\u2029\x07" + "x" * 200
         (incidents / "2026-11-10T03-09-34.json").write_text(json.dumps({"suspects": [{"displayName": name}]}),
                                                              encoding="utf-8")
         session = self._missing_data_incident()
@@ -1802,7 +1802,7 @@ class PatcherStatusParsingTests(LtfSessionTestCase):
             self.overlay._poll_patcher_status(session)
 
         (message,) = [call.args[2] for call in self.report_issue.call_args_list if call.args[0] == "MOD_CRASHED_GAME"]
-        self.assertNotRegex(message, r"[\x00-\x1f\x7f]")
+        self.assertEqual(len(message.splitlines()), 1)  # how Rose reads the diagnostics file back
         self.assertIn("talon Nov 10 03:09 | Fake entry", message)
         self.assertLess(len(message), 200)
 
