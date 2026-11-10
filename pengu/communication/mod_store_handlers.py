@@ -107,7 +107,7 @@ class ModStoreHandlersMixin:
             self._send_mod_store_response(payload, {"type": "mod-store-check-response", "success": False, "error": str(e)})
 
     def _handle_mod_store_install(self, payload: dict) -> None:
-        """Install a mod."""
+        """Install a mod from the store into the saved-mods system."""
         path = None
         try:
             path = self._store_download_path(payload.get("file") or "")
@@ -131,19 +131,34 @@ class ModStoreHandlersMixin:
                     self._send_mod_store_response(payload, {"type": "mod-store-install-response", "success": False, "error": "Pick a champion first"})
                     return
                 skin_ids = [int(s) for s in payload.get("skinIds") or []]
-                folder, manifest, mod_name = self.mod_storage.import_mod_file(champion_id, path, skin_ids)
-                item = {"fileName": path.name, "path": str(folder), "modName": mod_name, "targetManifest": str(manifest)}
+                added = self.mod_storage.import_mod_file(champion_id, path, skin_ids)
+                item = {
+                    "fileName": path.name,
+                    "path": str(added.identity_path),
+                    "relativePath": added.identity_path.relative_to(self.mod_storage.mods_root).as_posix(),
+                    "modName": added.name,
+                    "savedAlready": added.nothing_added,
+                    "targetManifest": str(self.mod_storage.get_champion_dir(champion_id) / self.mod_storage.TARGET_METADATA),
+                }
                 remove = lambda it: self.mod_storage.delete_champion_mod(champion_id, mod_name=it["modName"])
                 skins = True
+                saved_kind = "skins"
             elif kind == "category":
                 category = payload.get("category")
                 if category not in self.mod_storage.MOD_CATEGORIES:
                     self._send_mod_store_response(payload, {"type": "mod-store-install-response", "success": False, "error": f"Unknown category: {category}"})
                     return
-                folder, mod_name = self.mod_storage.import_category_mod_file(category, path)
-                item = {"fileName": path.name, "path": str(folder), "modName": mod_name}
+                added = self.mod_storage.import_category_mod_file(category, path)
+                item = {
+                    "fileName": path.name,
+                    "path": str(added.identity_path),
+                    "relativePath": added.identity_path.relative_to(self.mod_storage.mods_root).as_posix(),
+                    "modName": added.name,
+                    "savedAlready": added.nothing_added,
+                }
                 remove = lambda it: self.mod_storage.delete_category_mod(category, it["modName"])
                 skins = False
+                saved_kind = category
             else:
                 self._send_mod_store_response(payload, {"type": "mod-store-install-response", "success": False, "error": "Unknown kind"})
                 return
@@ -155,7 +170,16 @@ class ModStoreHandlersMixin:
             if kept:
                 new_path = Path(kept[0]["path"])
                 self.mod_storage.write_origin(new_path, {**origin, "installedAt": datetime.now(timezone.utc).isoformat(), "sha256": sha256})
-                replaced = self._remove_older_store_copies(new_path, origin, remove)
+                replaced = self._remove_older_store_copies(new_path, origin, remove, saved_kind)
+                if clean and added.name != clean:
+                    # Its name was taken (an older copy, removed just now): show the mod's own name, not "... (2)"
+                    try:
+                        if kind == "champion":
+                            self.mod_storage.set_champion_mod_display_name(champion_id, origin["name"], relative_path=item["relativePath"])
+                        else:
+                            self.mod_storage.set_category_mod_display_name(category, added.name, origin["name"])
+                    except ValueError as e:
+                        log.warning("Couldn't name %s after the mod: %s", added.name, e)
 
             self._send_mod_store_response(payload, {"type": "mod-store-install-response", "success": bool(kept), "modName": item["modName"], "health": kept[0].get("health") if kept else None, "replaced": replaced, "error": errors[0]["error"] if errors else None})
         except Exception as e:
@@ -165,24 +189,26 @@ class ModStoreHandlersMixin:
             if path is not None:
                 path.unlink(missing_ok=True)
 
-    def _remove_older_store_copies(self, new_path: Path, origin: dict, remove) -> int:
-        """Update = Install again: once the new copy passed LTK Manager's check, remove earlier copies of the same store mod from the same folder."""
+    def _remove_older_store_copies(self, new_path: Path, origin: dict, remove, kind: str) -> int:
+        """Update = Install again: once the new copy passed LTK Manager's check, remove earlier copies of the same store mod."""
         slug = origin.get("slug")
         if not slug:
             return 0
         removed = 0
-        for old in list(new_path.parent.iterdir()):
-            if old == new_path or old.suffix.lower() not in (".fantome", ".zip", ".modpkg"):
-                continue
-            note = self.mod_storage.read_origin(old)
-            if not note or note.get("source") != origin.get("source") or note.get("slug") != slug:
+        for mod in self.mod_storage.saved_mods(kind):
+            old = mod.path(self.mod_storage.mods_root)
+            if old == new_path:
                 continue
             try:
-                if remove({"modName": old.stem}):  # Rose names a stored mod without its extension; the full name leaves its skin-target entry behind
+                note = self.mod_storage.read_origin(old)
+                if not note or note.get("source") != origin.get("source") or note.get("slug") != slug:
+                    continue
+                if remove({"modName": mod.name}):
                     removed += 1
-                    log.info("Replaced older copy %s", old.name)
+                    log.info("Replaced older copy %s", mod.name)
+                    old.with_suffix(self.mod_storage.ORIGIN_SIDECAR_SUFFIX).unlink(missing_ok=True)
             except Exception as e:
-                log.warning("Couldn't remove older copy %s: %s", old.name, e)
+                log.warning("Couldn't remove older copy %s: %s", mod.name, e)
         return removed
 
     def _handle_mod_store_skins(self, payload: dict) -> None:
@@ -227,19 +253,23 @@ class ModStoreHandlersMixin:
             self._send_mod_store_response(payload, {"type": "mod-store-champions-response", "success": False, "error": str(e)})
 
     def _handle_mod_store_installed(self, payload: dict) -> None:
-        """List installed mods from the mod store."""
+        """List installed store mods from the saved-mods system."""
         try:
-            suffix = ".origin.json"
             mods = []
-            for note in Path(self.mod_storage.mods_root).rglob("*" + suffix):
+            for mod in self.mod_storage.saved_mods():
+                note_path = mod.path(self.mod_storage.mods_root)
                 try:
-                    origin = json.loads(note.read_text(encoding="utf-8"))
-                except (OSError, ValueError) as e:
-                    log.warning("Failed to read %s: %s", note, e)
+                    note = self.mod_storage.read_origin(note_path)
+                except Exception:
                     continue
-                base = note.name[:-len(suffix)]
-                stored = next((p for p in note.parent.iterdir() if p != note and (p.stem == base or p.name == base) and p.suffix.lower() in (".fantome", ".zip", ".modpkg")), None) or (note.parent / base if (note.parent / base).exists() else None)
-                mods.append({**origin, "storedFile": str(stored) if stored else ""})
+                if not note:
+                    continue
+                mods.append({
+                    **note,
+                    "modName": mod.name,
+                    "storedFile": str(mod.rose_copy) if mod.rose_copy else "",
+                    "inLtkManager": bool(mod.ltk_id),
+                })
             self._send_mod_store_response(payload, {"type": "mod-store-installed-response", "success": True, "mods": mods})
         except Exception as e:
             log.exception("mod-store-installed failed")
