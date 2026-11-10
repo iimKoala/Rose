@@ -90,6 +90,9 @@ BACKGROUND_MESSAGE_TYPES = frozenset({
     "mod-store-skins",
     "mod-store-champions",
     "mod-store-check",
+    "mod-store-health",  # Rose's checker on every installed store mod: seconds each
+    "mod-store-fix",
+    "mod-store-open",
 })
 
 

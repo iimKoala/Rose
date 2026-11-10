@@ -215,7 +215,7 @@ class OverlayManager:
             return self._early_session is not None or self._countdown_staging_open
 
     # -- mod check -----------------------------------------------------------
-    def check_mod(self, folder: Path, display_name: str) -> Optional[dict]:
+    def check_mod(self, folder: Path, display_name: str, repair: bool = True) -> Optional[dict]:
         """Check a mod the user adds with LTK Manager's own rules, and repair what it can, without opening LTK Manager.
 
         rose-mod-check.exe (injection/tools, built from LTK Manager's rules in
@@ -225,10 +225,13 @@ class OverlayManager:
         does. Run on a mod as it is added, the user learns then, not in a game,
         that LTK Manager will turn it off, and a repairable one is repaired once.
 
+        With repair=False it only checks (the Mod store's Installed list).
+
         None when it did not run (the checker is missing or failed). Otherwise
         {"health": LTK's word before any repair, "repaired": fixes applied,
-        "problems": [{"rule", "title", "description"}] the game still rejects
-        and LTK Manager cannot repair}.
+        "fixable": problems left that LTK Manager can repair, "problems":
+        [{"rule", "title", "description"}] the game still rejects and LTK
+        Manager cannot repair}.
         """
         staging = None
         try:
@@ -250,7 +253,7 @@ class OverlayManager:
         health = str(verdict.get("health") or "")
         log.info(f"[MODCHECK] LTK Manager's rules on {display_name}: {health or 'unknown'} ({_verdict_summary(verdict)})")
         repaired = 0
-        if health == "repairable":
+        if health == "repairable" and repair:
             if staging is None:
                 after = mod_checker.repair_mod_file(folder, self.game_dir)
                 if after is not None and int(after.get("repaired") or 0) > 0:
@@ -265,7 +268,8 @@ class OverlayManager:
         for problem in problems:
             log.warning(f"[MODCHECK] {display_name} will not work in game: {problem['title']} - "
                         f"{problem['description']}")
-        return {"health": health, "repaired": repaired, "problems": problems}
+        return {"health": health, "repaired": repaired, "fixable": int(verdict.get("fixable") or 0),
+                "problems": problems}
 
     def _new_session(self, ltf: LtfSession) -> dict:
         return {

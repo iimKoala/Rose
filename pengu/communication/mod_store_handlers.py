@@ -9,6 +9,7 @@ import hashlib
 import json
 import logging
 import re
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -47,6 +48,9 @@ class ModStoreHandlersMixin:
             "mod-store-champions": self._handle_mod_store_champions,
             "mod-store-installed": self._handle_mod_store_installed,
             "mod-store-check": self._handle_mod_store_check,
+            "mod-store-health": self._handle_mod_store_health,
+            "mod-store-fix": self._handle_mod_store_fix,
+            "mod-store-open": self._handle_mod_store_open,
         }
         handler = routes.get(payload_type)
         if handler is None:
@@ -211,6 +215,80 @@ class ModStoreHandlersMixin:
                 log.warning("Couldn't remove older copy %s: %s", mod.name, e)
         return removed
 
+    def _store_mods(self) -> list:
+        """(saved mod, store note) for each mod installed from the store."""
+        root = self.mod_storage.mods_root
+        found = []
+        for mod in self.mod_storage.saved_mods():
+            note = self.mod_storage.read_origin(mod.path(root))
+            if note:
+                found.append((mod, note))
+        return found
+
+    def _store_overlay(self):
+        """The overlay manager that runs Rose's checker; raises why it can't run now."""
+        overlay = getattr(getattr(getattr(self, "injection_manager", None), "injector", None), "overlay_manager", None)
+        if overlay is None or getattr(overlay, "game_dir", None) is None:
+            raise RuntimeError("Rose doesn't know League's folder yet: open League once")
+        if self._ltk_wanted_by_game():
+            raise RuntimeError("Not during champion select or a game")
+        return overlay
+
+    def _handle_mod_store_health(self, payload: dict) -> None:
+        """Whether each mod installed from the store still works with this patch: LTK Manager's rules
+        (rose-mod-check), repairing nothing. A mod LTK Manager holds has no copy in Rose to check ("ltk")."""
+        try:
+            overlay = self._store_overlay()
+
+            def verdict(found) -> dict:
+                mod, note = found
+                entry = {"slug": note.get("slug"), "identity": mod.identity, "modName": mod.name}
+                if mod.rose_copy is None:
+                    entry["health"] = "ltk"
+                else:
+                    entry.update(overlay.check_mod(mod.rose_copy, mod.name, repair=False) or {"health": "unknown"})
+                return entry
+
+            # 3 checks at once: the user's 6 mods took 9.4 s one after another, 2.6 s this way (Nov 10)
+            with ThreadPoolExecutor(max_workers=3) as pool:
+                mods = list(pool.map(verdict, self._store_mods()))
+            self._send_mod_store_response(payload, {"type": "mod-store-health-response", "success": True, "mods": mods})
+        except Exception as e:
+            log.warning("mod-store-health failed: %s", e)
+            self._send_mod_store_response(payload, {"type": "mod-store-health-response", "success": False, "error": str(e)})
+
+    def _handle_mod_store_fix(self, payload: dict) -> None:
+        """Repair one mod installed from the store in place, as an install does (rose-mod-check)."""
+        try:
+            overlay = self._store_overlay()
+            identity = str(payload.get("identity") or "")
+            mod = next((m for m, _ in self._store_mods() if m.identity == identity), None)
+            if mod is None:
+                raise RuntimeError("This mod is no longer installed")
+            if mod.rose_copy is None:
+                raise RuntimeError("LTK Manager holds this mod: update it from the store to replace it")
+            from injection.baseskin.library import stored_skin_rewrite
+            with stored_skin_rewrite():
+                result = overlay.check_mod(mod.rose_copy, mod.name)
+                if result and result.get("repaired"):
+                    self.mod_storage.refresh_mod_hashes(mod.rose_copy)
+            if result is None:
+                raise RuntimeError("The checker didn't run (see Rose's log)")
+            self._send_mod_store_response(payload, {"type": "mod-store-fix-response", "success": True, **result})
+        except Exception as e:
+            log.warning("mod-store-fix failed: %s", e)
+            self._send_mod_store_response(payload, {"type": "mod-store-fix-response", "success": False, "error": str(e)})
+
+    def _handle_mod_store_open(self, payload: dict) -> None:
+        """Open the Mod store window from the client's nav bar button, as the tray menu does."""
+        try:
+            from main.account_gui import open_mod_store
+            open_mod_store()
+            self._send_mod_store_response(payload, {"type": "mod-store-open-response", "success": True})
+        except Exception as e:
+            log.warning("mod-store-open failed: %s", e)
+            self._send_mod_store_response(payload, {"type": "mod-store-open-response", "success": False, "error": str(e)})
+
     def _handle_mod_store_skins(self, payload: dict) -> None:
         """List available skins from the mod store."""
         from lcu.core.client import LCU
@@ -269,6 +347,7 @@ class ModStoreHandlersMixin:
                     "modName": mod.name,
                     "storedFile": str(mod.rose_copy) if mod.rose_copy else "",
                     "inLtkManager": bool(mod.ltk_id),
+                    "identity": mod.identity,
                 })
             self._send_mod_store_response(payload, {"type": "mod-store-installed-response", "success": True, "mods": mods})
         except Exception as e:

@@ -2662,7 +2662,7 @@ class ModCheckTests(LtfSessionTestCase):
     def test_a_healthy_mod_is_left_as_it_is_and_ltk_manager_never_starts(self):
         result = self.overlay.check_mod(self.folder, "Eternal Aspect Leona")
 
-        self.assertEqual(result, {"health": "healthy", "repaired": 0, "problems": []})
+        self.assertEqual(result, {"health": "healthy", "repaired": 0, "fixable": 0, "problems": []})
         self.assertEqual((self.folder / "WAD" / "Aatrox.wad.client").read_bytes(), b"wad")
         self.assertEqual(FakeBridge.created, [])
 
@@ -2704,8 +2704,20 @@ class ModCheckTests(LtfSessionTestCase):
 
         result = self.overlay.check_mod(stored, "Talon Mahoraga")
 
-        self.assertEqual(result, {"health": "repairable", "repaired": 28, "problems": []})
+        self.assertEqual(result, {"health": "repairable", "repaired": 28, "fixable": 0, "problems": []})
         self.assertEqual(self.repairs, ["Talon Mahoraga.fantome"])
+
+    def test_a_check_without_repair_only_counts_what_could_be_repaired(self):
+        """The Mod store's Installed list: says the mod needs a repair, and repairs nothing"""
+        stored = self.root / "mods" / "skins" / "91000" / "Talon Mahoraga.fantome"
+        stored.parent.mkdir(parents=True)
+        stored.write_bytes(b"PK")
+        self.verdict = {"health": "repairable", "fixable": 28, "counts": {"fatals": 28}, "rules": [self.TYPE_MISMATCHES]}
+
+        result = self.overlay.check_mod(stored, "Talon Mahoraga", repair=False)
+
+        self.assertEqual(result, {"health": "repairable", "repaired": 0, "fixable": 28, "problems": []})
+        self.assertEqual(self.repairs, [])
 
     def test_a_repair_that_could_not_run_keeps_the_mod(self):
         stored = self.root / "mods" / "skins" / "91000" / "Talon Mahoraga.fantome"
@@ -2715,14 +2727,14 @@ class ModCheckTests(LtfSessionTestCase):
 
         result = self.overlay.check_mod(stored, "Talon Mahoraga")
 
-        self.assertEqual(result, {"health": "repairable", "repaired": 0, "problems": []})
+        self.assertEqual(result, {"health": "repairable", "repaired": 0, "fixable": 28, "problems": []})
 
     def test_a_folder_mod_is_checked_but_not_repaired(self):
         self.verdict = {"health": "repairable", "fixable": 28, "counts": {"fatals": 28}, "rules": [self.TYPE_MISMATCHES]}
 
         result = self.overlay.check_mod(self.folder, "Eternal Aspect Leona")
 
-        self.assertEqual(result, {"health": "repairable", "repaired": 0, "problems": []})
+        self.assertEqual(result, {"health": "repairable", "repaired": 0, "fixable": 28, "problems": []})
         self.assertEqual(self.repairs, [])
 
     def test_a_healthy_mod_is_not_repaired(self):

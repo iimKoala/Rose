@@ -387,6 +387,20 @@ class _InstalledApi:
         except Exception as e:
             return {"success": False, "error": str(e)}
 
+    def check_health(self):
+        """Whether each installed mod still works with this patch (Rose checks, repairs nothing)."""
+        try:
+            return self._store.request_rose("mod-store-health", {}, timeout=600)
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    def fix(self, identity):
+        """Repair one installed mod in place, as an install from the store does."""
+        try:
+            return self._store.request_rose("mod-store-fix", {"identity": str(identity)}, timeout=300)
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
     def open_page(self, url):
         if _is_runeforge(url):
             self._store.window.load_url(url)
@@ -556,6 +570,22 @@ h1 {
 .update-line .open-btn {
     margin-left: 8px;
 }
+.health-line {
+    font-size: 12px;
+    color: #a09b8c;
+    margin-top: 8px;
+}
+.health-line.ok {
+    color: #0acbe6;
+}
+.health-line.broken {
+    color: #e84057;
+    font-weight: bold;
+}
+.health-line .open-btn {
+    margin-left: 8px;
+    margin-top: 0;
+}
 </style>
 </head>
 <body>
@@ -629,8 +659,63 @@ function setup() {
 
             list.appendChild(row);
         });
+        checkHealth();
     }).catch(function(err) {
         document.getElementById("status").textContent = err;
+    });
+}
+
+function showHealth(row, mod) {
+    var old = row.querySelector(".health-line");
+    if (old) old.parentNode.removeChild(old);
+    var line = document.createElement("div");
+    line.className = "health-line";
+    var problems = mod.problems || [];
+    if (mod.health === "ltk") {
+        line.textContent = "Kept in LTK Manager's library";
+    } else if (problems.length) {
+        line.className += " broken";
+        line.textContent = "Can't be played: " + (problems[0].title || problems[0].description || "LTK Manager can't repair it") + ". Update or delete it";
+    } else if ((mod.fixable || 0) > 0) {
+        line.className += " broken";
+        line.textContent = "Needs a repair: " + mod.fixable + " problem(s) that can crash the game";
+        var fixBtn = document.createElement("button");
+        fixBtn.className = "open-btn";
+        fixBtn.textContent = "Fix";
+        fixBtn.addEventListener("click", function() {
+            fixBtn.disabled = true;
+            fixBtn.textContent = "Fixing...";
+            pywebview.api.fix(mod.identity).then(function(result) {
+                if (!result.success) {
+                    fixBtn.disabled = false;
+                    fixBtn.textContent = "Fix";
+                    line.firstChild.textContent = "Couldn't fix it: " + result.error;
+                    return;
+                }
+                showHealth(row, {identity: mod.identity, health: result.health, fixable: result.fixable,
+                                 problems: result.problems, repaired: result.repaired});
+            });
+        });
+        line.appendChild(fixBtn);
+    } else if (mod.health === "healthy" || mod.health === "repairable") {
+        line.className += " ok";
+        line.textContent = mod.repaired ? "Fixed " + mod.repaired + " problem(s): works with this patch" : "Works with this patch";
+    } else {
+        line.textContent = "Not checked" + (mod.health ? " (" + mod.health + ")" : "");
+    }
+    row.appendChild(line);
+}
+
+function checkHealth() {
+    pywebview.api.check_health().then(function(result) {
+        if (!result.success) {
+            document.getElementById("status").textContent = "Couldn't check the mods: " + result.error;
+            return;
+        }
+        (result.mods || []).forEach(function(mod) {
+            var row = document.getElementById(mod.slug || "");
+            if (row) showHealth(row, mod);
+        });
     });
 }
 
