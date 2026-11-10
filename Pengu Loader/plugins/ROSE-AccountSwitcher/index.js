@@ -96,31 +96,23 @@
     return email.charAt(0).toUpperCase();
   }
 
-  // Create the navigation icon in the client nav bar
-  function createNavIcon() {
-    const navItem = document.getElementById(NAV_ITEM_ID);
-    if (navItem) return; // Already exists
+  // Nav bar icons, drawn as masks in the client's gold like its own icons
+  const ACCOUNT_ICON = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><circle cx='8' cy='7.5' r='3.5'/><path d='M1 20c0-3.9 3.1-6.5 7-6.5s7 2.6 7 6.5z'/><path d='M16 6.5h6m-2.5-2.5 2.5 2.5-2.5 2.5M22 13.5h-6m2.5-2.5-2.5 2.5 2.5 2.5' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/></svg>";
+  const STORE_ICON = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M5 8h14l1.2 12a1.2 1.2 0 0 1-1.2 1.3H5a1.2 1.2 0 0 1-1.2-1.3z'/><path d='M8.5 10V6.5a3.5 3.5 0 0 1 7 0V10' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'/></svg>";
+  const STORE_NAV_ITEM_ID = "rose-modstore-nav-item";
 
-    // Find a suitable place - after the last navigation item or at the end
-    const navItems = document.querySelectorAll("lol-uikit-navigation-item");
+  // One nav bar button (icon, tooltip, click), placed after *afterEl*, or after Rose's own item
+  function createNavButton(id, tooltipText, svg, onClick, afterEl) {
+    const existing = document.getElementById(id);
+    if (existing) return existing;
+    const rightMenu = document.querySelector(".main-nav-bar .right-nav-menu");
+    if (!rightMenu) return null;
 
-    let targetEl = null;
-    for (let i = 0; i < navItems.length; i++) {
-      const text = navItems[i].textContent || "";
-      // Insert before "Settings" or the last item
-      if (text.includes("Settings") || text.includes("Plugin")) {
-        targetEl = navItems[i];
-        break;
-      }
-    }
+    const item = document.createElement("lol-uikit-navigation-item");
+    item.id = id;
+    item.className = "main-navigation-menu-item rose-account-nav";
+    item.setAttribute("margin-right", "10px");
 
-    // Create the account switcher navigation item
-    const accountNavItem = document.createElement("lol-uikit-navigation-item");
-    accountNavItem.id = NAV_ITEM_ID;
-    accountNavItem.className = "main-navigation-menu-item rose-account-nav";
-    accountNavItem.setAttribute("margin-right", "10px");
-
-    // Icon wrapper
     const iconWrapper = document.createElement("div");
     iconWrapper.style.display = "flex";
     iconWrapper.style.alignItems = "center";
@@ -128,55 +120,58 @@
     iconWrapper.style.width = "100%";
     iconWrapper.style.height = "100%";
 
-    // Icon element (account/user icon)
     const icon = document.createElement("div");
     icon.className = "menu-item-icon";
     icon.style.width = "24px";
     icon.style.height = "24px";
-    icon.style.webkitMaskImage = `url(http://127.0.0.1:${window.__roseBridge ? window.__roseBridge.port : 50000}/asset/golden_rose.png)`;
+    icon.style.webkitMaskImage = 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '")';
     icon.style.webkitMaskSize = "contain";
     icon.style.webkitMaskRepeat = "no-repeat";
     icon.style.webkitMaskPosition = "center";
     icon.style.background = "#c8aa6e";
 
-    // Tooltip text
     const tooltip = document.createElement("div");
     tooltip.className = "menu-item-tooltip";
-    tooltip.textContent = "Account Switcher";
+    tooltip.textContent = tooltipText;
     tooltip.style.display = "none";
 
     iconWrapper.appendChild(icon);
-    accountNavItem.appendChild(iconWrapper);
-    accountNavItem.appendChild(tooltip);
+    item.appendChild(iconWrapper);
+    item.appendChild(tooltip);
+    item.addEventListener("click", onClick);
+    item.addEventListener("mouseenter", () => {
+      tooltip.style.display = "block";
+    });
+    item.addEventListener("mouseleave", () => {
+      tooltip.style.display = "none";
+    });
 
-    // Click handler to toggle panel
-    accountNavItem.addEventListener("click", () => {
+    const anchor = afterEl || rightMenu.querySelector("lol-uikit-navigation-item.Rose");
+    if (anchor && anchor.parentNode === rightMenu) {
+      rightMenu.insertBefore(item, anchor.nextSibling);
+    } else {
+      rightMenu.appendChild(item);
+    }
+    log("info", tooltipText + " navigation icon created");
+    return item;
+  }
+
+  // The Account Switcher and Mod store buttons in the client nav bar
+  function createNavIcon() {
+    const accountItem = createNavButton(NAV_ITEM_ID, "Account Switcher", ACCOUNT_ICON, () => {
       if (panelOpen) {
         closeAccountPanel();
       } else {
         openAccountPanel();
       }
     });
-
-    // Hover handlers for tooltip
-    accountNavItem.addEventListener("mouseenter", () => {
-      tooltip.style.display = "block";
-    });
-    accountNavItem.addEventListener("mouseleave", () => {
-      tooltip.style.display = "none";
-    });
-
-    // Insert into .main-nav-bar .right-nav-menu, after Rose's item
-    const rightMenu = document.querySelector(".main-nav-bar .right-nav-menu");
-    if (rightMenu) {
-      const roseItem = rightMenu.querySelector("lol-uikit-navigation-item.Rose");
-      if (roseItem) {
-        rightMenu.insertBefore(accountNavItem, roseItem.nextSibling);
-      } else {
-        rightMenu.appendChild(accountNavItem);
-      }
-      log("info", "Account switcher navigation icon created");
-    }
+    createNavButton(STORE_NAV_ITEM_ID, "Mod store", STORE_ICON, () => {
+      sendRequest("mod-store-open")
+        .then((msg) => {
+          if (!msg.success) log("warn", "Mod store didn't open: " + (msg.error || "unknown"));
+        })
+        .catch((e) => log("warn", "Mod store didn't open: " + e.message));
+    }, accountItem);
   }
 
   // Create the panel container and flyout

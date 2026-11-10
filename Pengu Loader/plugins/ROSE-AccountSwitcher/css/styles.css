@@ -403,15 +403,15 @@
 }
 
 /* Navigation icon */
-#rose-account-nav-item {
+.rose-account-nav {
   cursor: pointer;
 }
 
-#rose-account-nav-item .menu-item-icon {
+.rose-account-nav .menu-item-icon {
   transition: filter 0.2s ease;
 }
 
-#rose-account-nav-item:hover .menu-item-icon {
+.rose-account-nav:hover .menu-item-icon {
   animation: accountPulse 1.5s ease-in-out infinite;
 }
 
