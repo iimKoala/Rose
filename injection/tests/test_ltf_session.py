@@ -1766,6 +1766,38 @@ class PatcherStatusParsingTests(LtfSessionTestCase):
         self.assertIn("WAD Mount Failure (CorruptArchive", reason)
         self.assertIn("incidents\\2026-11-05T10-04-52.json", reason)
 
+    def _missing_data_incident(self):
+        session = self._session()
+        FakeBridge.patcher_statuses = [status(session={"log": (
+            "2026-11-10T08:09:41.000000Z  INFO ltk_manager_core::patching::pipeline: Incident recorded: "
+            "Missing Game Data id=2026-11-10T03-09-34 verdict=MissingData")})]
+        return session
+
+    def test_a_game_a_mod_crashed_names_the_mods_instead_of_a_failed_injection(self):
+        """Nov 10: Talon Mahoraga (28 fatal problems) crashed the game; the injection had worked"""
+        incidents = self.root / "incidents"
+        incidents.mkdir()
+        (incidents / "2026-11-10T03-09-34.json").write_text(json.dumps({"suspects": [
+            {"displayName": "talon mahoraga"}, {"displayName": "The Administrator Announcer"}]}), encoding="utf-8")
+        session = self._missing_data_incident()
+
+        with patch.object(overlay_manager, "LTK_INCIDENTS_DIR", str(incidents)):
+            self.overlay._poll_patcher_status(session)
+
+        self.assertNotIn("LTF_FAILED", self.reported_codes())
+        (message,) = [call.args[2] for call in self.report_issue.call_args_list if call.args[0] == "MOD_CRASHED_GAME"]
+        self.assertIn("crashed while loading a mod", message)
+        self.assertIn("talon mahoraga, The Administrator Announcer", message)
+
+    def test_a_missing_data_incident_without_its_file_is_reported_as_before(self):
+        session = self._missing_data_incident()
+
+        with patch.object(overlay_manager, "LTK_INCIDENTS_DIR", str(self.root / "no-incidents-here")):
+            self.overlay._poll_patcher_status(session)
+
+        self.assertNotIn("MOD_CRASHED_GAME", self.reported_codes())
+        self.assertIn("LTF_FAILED", self.reported_codes())
+
 
     def test_a_start_while_the_last_patcher_still_builds_waits_for_it(self):
         """#437: LTK Manager stops a patcher only after the overlay build it is

@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 
 import json
+import os
 import re
 import shutil
 import threading
@@ -177,6 +178,18 @@ def _verdict_summary(verdict: dict) -> str:
     counts = verdict.get("counts") or {}
     return ", ".join(f"{counts.get(key, 0)} {key}" for key in ("fatals", "errors", "warnings")) + \
         f", {verdict.get('fixable', 0)} fixable"
+
+
+def _incident_mods(incident_id: str) -> str:
+    """The mods LTK Manager's incident file lists as in the game (its "suspects"), up to 3; "" if unknown."""
+    path = Path(os.path.expandvars(LTK_INCIDENTS_DIR)) / f"{incident_id}.json"
+    try:
+        suspects = json.loads(path.read_text(encoding="utf-8")).get("suspects") or []
+    except (OSError, ValueError, AttributeError):
+        return ""
+    names = [str(s.get("displayName") or "").strip() for s in suspects if isinstance(s, dict)]
+    names = [name for name in names if name]
+    return ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
 
 
 class OverlayManager:
@@ -1537,7 +1550,18 @@ class OverlayManager:
             where = f"{LTK_INCIDENTS_DIR}\\{incident_id}.json"
             log.error(f"[INJECT] LTK Manager recorded an incident: {title} ({verdict}), see {where}")
             incident_repeats_a_report = disabled or session.get("not_attached_reported")
-            if not incident_repeats_a_report:
+            mods = _incident_mods(incident_id) if verdict == "MissingData" else ""
+            if not incident_repeats_a_report and mods:
+                # The game crashed on a mod's file, not on the injection: say so, and which mods were in it
+                report_issue(
+                    "MOD_CRASHED_GAME",
+                    "error",
+                    f"The game crashed while loading a mod. Mods in this game: {mods}",
+                    details={"incident": where},
+                    hint="A mod made for an older League patch can crash the game. Open Mod store > Installed: "
+                         f"a mod that needs a repair has a Fix button. Or turn the mod off. LTK Manager's report: {where}",
+                )
+            elif not incident_repeats_a_report:
                 report_ltf_failure(f"LTK Manager recorded an incident after the game: {title} ({verdict}; {where})")
         slow = session.get("ltk_slow_mod_check_s")
         if slow is not None and not session.get("slow_mod_check_reported"):
