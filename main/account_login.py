@@ -42,6 +42,7 @@ LEAGUE_SIGN_IN_REQUEST = {  # what League's own sign-in has (Riot Client, Nov 10
     "clientId": "lol",
     "scope": ["openid", "offline_access", "lol", "ban", "account", "lol_region", "summoner"],
 }
+PLAY_DELAY_AFTER_SIGN_IN_S = 20.0  # the user's test (Nov 10): the first Play no sooner than this after a sign-in
 
 _switch_lock = threading.Lock()  # one switch at a time
 
@@ -391,12 +392,22 @@ def _league_loaded(timeout: float = 45.0) -> bool:
     return _wait(loaded, timeout, interval=3.0) and not wrong_player
 
 
-def _start_league_for(account) -> tuple[bool, str]:
-    """Make League's sign-in and press Play once the sign-in has settled; check League loaded the player, restart once if not"""
+def _start_league_for(account, signed_in_at: Optional[float] = None) -> tuple[bool, str]:
+    """Make League's sign-in and press Play once the sign-in has settled; check League loaded the player, restart once if not.
+
+    *signed_in_at* (time.monotonic()) is when a sign-in just finished: the first Play waits until
+    PLAY_DELAY_AFTER_SIGN_IN_S after it.
+    """
     for attempt in (1, 2):
         if not _wait_ready_to_play(account):
             # Unknown states shouldn't block Play: the loaded check below catches a League that fails
             log.warning(f"[AccountLogin] Riot Client not ready to start League ({_not_ready_reason()}); trying anyway")
+        if attempt == 1 and signed_in_at is not None:
+            remaining = PLAY_DELAY_AFTER_SIGN_IN_S - (time.monotonic() - signed_in_at)
+            if remaining > 0:
+                log.info(f"[AccountLogin] Waiting {remaining:.0f} s before pressing Play "
+                         f"({PLAY_DELAY_AFTER_SIGN_IN_S:.0f} s after the sign-in)")
+                time.sleep(remaining)
         _forget_league_sign_in()
         _make_league_sign_in()
         if not _launch_league():
@@ -593,7 +604,7 @@ def switch_to_account(account_id: str, progress: Callable[[str], None] = lambda 
         get_account_manager().set_login_error(account.id, "")  # this login works
         progress("Starting League...")
         log.info(f"[AccountLogin] Switched to account {account.id}")
-        return _start_league_for(account)
+        return _start_league_for(account, signed_in_at=time.monotonic())
     except Exception as e:
         log.error(f"[AccountLogin] Switch failed: {e}")
         return False, f"Switch failed: {e}"

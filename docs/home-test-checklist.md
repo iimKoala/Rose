@@ -15,12 +15,16 @@ On this first start 1.5.6 moves your map, font and announcer mods into LTK Manag
 start hidden for it). It asks once: "Do you want a backup of your mods on your desktop first?" (about 460 MB):
 either answer is fine. Rose's copies of those four go; nothing else changes.
 
-## 2. No more "unknown player" (Rose makes League's sign-in before Play)
+## 2. No more "unknown player" (Rose waits 20 s after the sign-in before Play)
 Tray > Account Switcher > **LOG IN** on an account that is not signed in. Don't touch anything.
+After the Riot Client signs in, Rose now waits about 20 s before it presses Play (your idea, Nov 10): the Riot Client
+just sits there meanwhile, that's expected. Logging in to the account that is already signed in doesn't wait.
 The **first** League should open with the right player: no "unknown player", no restart.
-If "unknown player" still shows, Rose's safety net closes it and presses Play again about 15-20 s after it opens.
-Either way, send me the Rose log line that starts with `[AccountLogin] Made League's sign-in:` (it should end in "(authorized)").
-Do it 4 times (different accounts, some from the League client's own account panel): on Nov 10 the first 2 of 4 failed.
+If "unknown player" still shows, Rose's safety net closes it and presses Play again (no second 20 s wait).
+Either way, send me the Rose log lines that start with `[AccountLogin] Waiting` and `[AccountLogin] Made League's
+sign-in:` (it should end in "(authorized)"), and say whether the first League had the right player.
+Do it 4 times (different accounts, some from the League client's own account panel): on Nov 10, without the wait,
+2 of 2 failed.
 
 ## 3. Mod store: Installed, broken mods and Fix
 Open the Mod store from the new **shopping-bag button** in the League client's top bar (next to the new Account
