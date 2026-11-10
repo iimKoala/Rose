@@ -37,6 +37,7 @@ LAUNCH_LEAGUE_ARGS = ["--launch-product=league_of_legends", "--launch-patchline=
 LAUNCH_LEAGUE_PATH = "/product-launcher/v1/products/league_of_legends/patchlines/live"  # the Play button
 ELIGIBILITY_PATH = LAUNCH_LEAGUE_PATH + "/eligibility"  # 2xx once League can launch for the signed-in player
 LEAGUE_SIGN_IN_PATH = "/rso-auth/v2/authorizations/lol"  # League's own sign-in in the Riot Client (clientId lol)
+PRODUCT_CONTEXT_PATH = "/riot-client-lifecycle/v1/product-context"  # the game picked in the Riot Client (its League tab)
 
 _switch_lock = threading.Lock()  # one switch at a time
 
@@ -286,6 +287,41 @@ def _launch_league(timeout: float = 90.0) -> bool:
     return False
 
 
+def _league_selected() -> bool:
+    """League is the game picked in the Riot Client (404 "Product context not available yet" until one is)"""
+    response = _rc_request("GET", PRODUCT_CONTEXT_PATH)
+    try:
+        return response is not None and response.ok and response.json().get("productId") == "league_of_legends"
+    except ValueError:
+        return False
+
+
+def _login_state() -> str:
+    """The Riot Client's sign-in step, e.g. PendingProductContext or Authorized (only this key: the session holds tokens)"""
+    session = _rc_request("GET", "/player-session-lifecycle/v1/session")
+    try:
+        return str(session.json().get("loginState") or "") if session is not None and session.ok else ""
+    except ValueError:
+        return ""
+
+
+def _select_league(timeout: float = 10.0) -> None:
+    """Pick League in the Riot Client, as its League tab and the desktop shortcut do, before pressing Play.
+
+    With no game picked the sign-in stops at "PendingProductContext" and the first League after it opens as
+    "unknown player" (Nov 9: 4 of 4). The shortcut's command line picks it (Nov 8 Riot Client log: "Setting product
+    context to league_of_legends.live, willAutoLaunch=false") and later sign-ins reach "Authorized". If it starts
+    League itself, Play answers 423 "already launched", which _press_play takes as started.
+    """
+    if not _league_selected():
+        _start_riot_client(*LAUNCH_LEAGUE_ARGS)
+    if _wait(lambda: _league_selected() and _login_state() == "Authorized", timeout):
+        log.info("[AccountLogin] League is picked in the Riot Client and the sign-in has finished")
+    else:
+        log.warning(f"[AccountLogin] Riot Client: League picked={_league_selected()}, "
+                    f"sign-in step={_login_state() or 'unknown'}; pressing Play anyway")
+
+
 def _ready_to_play(account) -> bool:
     """The Riot Client has finished the sign-in: right account, nothing pending, League eligible to launch"""
     if not _is_signed_in_as(account):
@@ -371,12 +407,13 @@ def _league_loaded(timeout: float = 45.0) -> bool:
 
 
 def _start_league_for(account) -> tuple[bool, str]:
-    """Press Play once the sign-in has settled, then check League loaded the player; restart League once if not"""
+    """Pick League and press Play once the sign-in has settled, then check League loaded the player; restart League once if not"""
     for attempt in (1, 2):
         if not _wait_ready_to_play(account):
             # Unknown states shouldn't block Play: the loaded check below catches a League that fails
             log.warning(f"[AccountLogin] Riot Client not ready to start League ({_not_ready_reason()}); trying anyway")
         _forget_league_sign_in()
+        _select_league()
         if not _launch_league():
             return True, "Signed in, but League didn't start. Press Play in the Riot Client."
         if _league_loaded():

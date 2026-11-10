@@ -9,12 +9,13 @@ sign-in with the Riot Client behind other windows, a wrong password caught in 4 
 ## 1. Restart Rose
 Tray > Restart (accept the admin prompt). Needed for the mod names (step 3), which run inside Rose itself.
 
-## 2. Faster "unknown player" restart
-Tray > Account Switcher > **LOG IN** on an account that is not signed in.
-The first League after a switch often opens as "unknown player". Don't touch it: Rose should close it and press Play
-again about 15-20 s after it opens (before: 45 s+). The next League must show the right player.
-Tell me the time if it waits much longer, or if it restarts a League that was loading fine.
-Also once from the League client's own account panel.
+## 2. No more "unknown player" (Rose picks League first)
+Tray > Account Switcher > **LOG IN** on an account that is not signed in. Don't touch anything.
+After the sign-in, the Riot Client should come to the front by itself (most likely on the League page), as if you had
+clicked the League tab, and then the **first** League should open with the right player: no "unknown player", no restart.
+If "unknown player" still shows, Rose's safety net should close it and press Play again about 15-20 s after it opens.
+Either way, send me the Rose log line that starts with `[AccountLogin] League is picked` or `[AccountLogin] Riot Client: League picked=`.
+Do it twice in a row (two different accounts), and once from the League client's own account panel.
 
 ## 3. Mod store: names
 Install any mod from the store. In Rose's mod list it must be named after the mod (for example "Talon Mahoraga"),
