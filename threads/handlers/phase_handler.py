@@ -145,6 +145,11 @@ class PhaseHandler:
         
         elif phase == "InProgress":
             self._handle_in_progress()
+            try:  # the in-game build guide's strip; it ends by itself when the game has gone
+                from main.game_build import start_overlay
+                start_overlay()
+            except Exception as e:
+                log.warning(f"[phase] Could not start the in-game build guide: {e}")
         
         elif phase == "EndOfGame":
             self._handle_end_of_game()

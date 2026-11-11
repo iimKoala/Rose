@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""The build the in-game guide follows in the coming game.
+
+Saved while the League client is open (the builds panel shows a build), read by main/build_overlay.py during
+the game: the items in buying order, every item's recipe and the icons the strip draws.
+Design: docs/in-game-build-guide.md.
+"""
+
+import json
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Optional
+
+from main.build_guide import build_order
+from utils.core.logging import get_logger
+from utils.core.paths import get_state_dir
+
+log = get_logger()
+
+ITEMS_PATH = "/lol-game-data/assets/v1/items.json"  # the client's own item data: recipes, prices, icons
+ICON_PREFIX = "/lol-game-data/assets/"  # icons are only ever fetched from the client's game data
+FRESH_S = 30 * 60  # a build saved longer ago than this belongs to an earlier game
+# Runs main/build_overlay.py with an empty stand-in for the main package, as the Account window is started:
+# main/__init__.py, which loads all of Rose, is not run for a strip of four icons
+OVERLAY_START = (
+    "import sys, types; package = types.ModuleType('main'); package.__path__ = ['main']; "
+    "sys.modules['main'] = package; import runpy; runpy.run_module('main.build_overlay', run_name='__main__')"
+)
+_overlay = None  # the strip's program, one at a time
+
+
+def guide_dir() -> Path:
+    return get_state_dir() / "build_guide"
+
+
+def _recipes(items: list) -> dict:
+    """{item id: what the guide needs of its recipe} from the client's item data"""
+    return {
+        int(item["id"]): {"from": [int(part) for part in item.get("from") or []],
+                          "priceTotal": int(item.get("priceTotal") or 0), "specialRecipe": int(item.get("specialRecipe") or 0)}
+        for item in items if isinstance(item, dict) and item.get("id")
+    }
+
+
+def save_game_build(lcu, build: dict, champion_id: int, player: str) -> bool:
+    """Save the build for the coming game; False (and nothing saved) when the client gives no item data"""
+    items = lcu.get(ITEMS_PATH)
+    if not isinstance(items, list) or not items:
+        return False
+    recipes = _recipes(items)
+    order = build_order(build)
+    icons = guide_dir() / "icons"
+    icons.mkdir(parents=True, exist_ok=True)
+    wanted = set(order) | {part for item in order for part in (recipes.get(item) or {}).get("from") or []}
+    for item in items:
+        icon_path = str(item.get("iconPath") or "") if isinstance(item, dict) else ""
+        if item.get("id") not in wanted or not icon_path.startswith(ICON_PREFIX):
+            continue
+        target = icons / f"{int(item['id'])}.png"
+        if target.exists():
+            continue
+        try:
+            response = lcu.s.get((lcu.base or "") + icon_path, timeout=5.0)
+            if response.status_code == 200:
+                target.write_bytes(response.content)
+        except Exception as e:  # a missing icon is drawn as a plain square: never worth failing the save
+            log.info(f"[GUIDE] No icon for item {item['id']} ({type(e).__name__})")
+    saved = {"championId": champion_id, "player": player, "order": order, "savedAt": time.time(),
+             "recipes": {str(item): recipe for item, recipe in recipes.items()}}
+    (guide_dir() / "game_build.json").write_text(json.dumps(saved), encoding="utf-8")
+    log.info(f"[GUIDE] Saved the build for the game: {len(order)} items from {player}")
+    return True
+
+
+def load_game_build() -> Optional[dict]:
+    """The saved build with numbers as numbers again, or None when there is none to follow"""
+    try:
+        saved = json.loads((guide_dir() / "game_build.json").read_text(encoding="utf-8"))
+        order = [int(item) for item in saved["order"]]
+        recipes = {int(item): recipe for item, recipe in saved["recipes"].items()}
+        if time.time() - float(saved.get("savedAt") or 0) > FRESH_S:
+            return None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+    return {"championId": saved.get("championId"), "player": saved.get("player", ""), "order": order, "recipes": recipes} if order else None
+
+
+def start_overlay() -> bool:
+    """Start the strip for the game that is starting; it ends by itself when the game has gone.
+    False when there is no fresh build to follow or the strip already runs."""
+    global _overlay
+    if (_overlay is not None and _overlay.poll() is None) or load_game_build() is None:
+        return False
+    _overlay = subprocess.Popen(
+        [sys.executable, "-c", OVERLAY_START],
+        cwd=str(Path(__file__).resolve().parent.parent),
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    log.info("[GUIDE] Started the in-game build guide")
+    return True

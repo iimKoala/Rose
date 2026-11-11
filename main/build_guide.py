@@ -66,14 +66,19 @@ def next_step(order: list, owned: list, gold: float, recipes: dict) -> Optional[
     if target is None:
         return None
     have = Counter(inventory)
+    parts = _parts(target, recipes)
+    owned_now = []
+    for part in parts:  # a part in the bag is first of all that component itself, before it counts inside another
+        owned_now.append(have[part] > 0)
+        if owned_now[-1]:
+            have[part] -= 1
     components, paid = [], 0
-    for index, part in enumerate(_parts(target, recipes)):
-        owned_now = have[part] > 0
-        part_paid = _paid_toward(part, have, recipes)
+    for index, part in enumerate(parts):
+        part_paid = _total(part, recipes) if owned_now[index] else _paid_toward(part, have, recipes)
         paid += part_paid
         cost = max(0, _total(part, recipes) - part_paid)
         if index < COMPONENTS_SHOWN:
-            components.append({"id": part, "owned": owned_now, "cost": cost,
-                               "affordable": not owned_now and part in recipes and gold >= cost})
+            components.append({"id": part, "owned": owned_now[index], "cost": cost,
+                               "affordable": not owned_now[index] and part in recipes and gold >= cost})
     cost = max(0, _total(target, recipes) - paid)
     return {"target": target, "cost": cost, "affordable": target in recipes and gold >= cost, "components": components}

@@ -74,6 +74,19 @@ Check: locking a champion and using the arrows must NOT change your rune page, s
 The panel can be **dragged by its title bar**; it stays inside the client window and opens in the same place
 next time.
 
+## 7. In-game build guide (new, Nov 11; never run in a real game yet)
+Restart Rose. In champ select lock a champion so the builds panel shows a build (Import or not), then play the
+game (a Practice Tool game is fine). A few seconds after the game starts, a small dark strip appears near the
+bottom of the screen, right of the abilities bar: the next item of the build, an arrow, and its components.
+- A component your gold can buy now has a **gold border**; one you own has a green tick; the others are dim.
+- When your gold covers the whole item, the item itself gets the gold border.
+- After you buy the item the strip moves to the next one; after the last it disappears.
+- The mouse goes through it to the game. **Hold Ctrl+Alt** (its border turns gold) and drag it where you want
+  it, between the minimap and the abilities; it remembers the place.
+Tell me: whether it shows at all (it needs borderless or windowed mode, which you use), where it first
+appears, whether the lit components match what the shop lets you buy, and whether it ever takes a click or the
+keyboard from the game. Rose's log has a line `[GUIDE] Started the in-game build guide`.
+
 If anything goes wrong: tray > Open Logs folder. The account window's log is `account_window_*.log`;
 the store's is `mod_store_*.log` (never contains the signed download links). LTK Manager's crash reports are in
 `%APPDATA%\dev.leaguetoolkit.manager\incidents`.

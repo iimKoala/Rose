@@ -34,16 +34,19 @@ but big enough to fit 3 components in. Should fit between minimap and abilities 
    API once a second. The logic (which item is next, what the gold buys) is `main/build_guide.py`, tested
    without a game.
 
-## Build steps
+## Build steps (all written Nov 11; step 6 is the user's)
 
-1. Reader: where the boots come in the order (`main/onetricks.py`).
-2. Logic: `main/build_guide.py`.
-3. Rose saves the game's build, the recipes and the icons it needs when champ select ends.
-4. The strip: `main/build_overlay.py`.
-5. Start and stop with the game; live test by the user (it cannot be tested without a real game).
+1. Reader: where the boots come in the order (`main/onetricks.py`, `bootsAfter`).
+2. Logic: `main/build_guide.py` (a part in the bag is first that component itself, then counts inside others).
+3. Saving: `main/game_build.py`, called each time the builds panel gets a build
+   (`pengu/communication/build_handlers.py`). A build saved over 30 minutes ago is ignored.
+4. The strip: `main/build_overlay.py`, 184x56 px, tested against a fake game on this computer.
+5. Start: `threads/handlers/phase_handler.py` calls `start_overlay()` when the phase becomes InProgress.
+6. Live test by the user: step 7 of `docs/home-test-checklist.md`. Never run in a real game yet.
 
 ## Known limits
 
 - Exclusive fullscreen: the strip would not show (the user plays borderless).
 - Items that change id after buying (an upgraded or transformed item) count as owned through their recipe.
 - The first place of the strip is a guess for this screen and HUD scale; Ctrl+Alt and drag fixes it once.
+- The game's local address is read without a certificate check (127.0.0.1 only, gold and items only).

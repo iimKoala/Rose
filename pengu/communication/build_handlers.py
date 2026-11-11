@@ -39,6 +39,12 @@ class BuildHandlersMixin:
                 int(payload.get("versus", AUTO)), bool(payload.get("import", True)),
             )
             response.update(state, success=True)
+            try:  # the in-game guide follows the build that is on the panel when the game starts
+                from main.game_build import save_game_build
+                save_game_build(lcu, state["build"], int(payload.get("championId") or 0),
+                                state["players"][state["playerIndex"]]["name"])
+            except Exception:
+                log.exception("Saving the build for the in-game guide failed")
         except OnetricksError as e:
             response.update(success=False, error=str(e))
         except Exception:
