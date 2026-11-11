@@ -268,7 +268,21 @@ def _remove_stale_league_lockfile() -> None:
 
 def _start_riot_client(*args: str) -> None:
     exe = _riot_client_exe()
+    if not args:
+        # Through Explorer, so it starts with the shell's normal rights, not Rose's administrator rights: a Riot
+        # Client started as administrator starts League as administrator, and no mod can be applied to it (Nov 10)
+        subprocess.Popen(["explorer.exe", str(exe)], close_fds=True)
+        return
     subprocess.Popen([str(exe), *args], cwd=str(exe.parent), close_fds=True)
+
+
+def _riot_client_elevated() -> Optional[bool]:
+    """Whether the Riot Client runs as administrator (League then does too); None if it can't be told"""
+    from utils.system.windows_account import process_elevated
+    for proc in psutil.process_iter(["name"]):
+        if proc.info["name"] == "RiotClientServices.exe":
+            return process_elevated(proc.pid)
+    return None
 
 
 def _close_riot_client(timeout: float = 15.0) -> None:
@@ -611,6 +625,8 @@ def switch_to_account(account_id: str, progress: Callable[[str], None] = lambda 
         get_account_manager().set_login_error(account.id, "")  # this login works
         progress("Starting League...")
         log.info(f"[AccountLogin] Switched to account {account.id}")
+        if _riot_client_elevated():
+            log.warning("[AccountLogin] The Riot Client runs as administrator, so League will too: mods can't be applied to it")
         return _start_league_for(account)
     except Exception as e:
         log.error(f"[AccountLogin] Switch failed: {e}")

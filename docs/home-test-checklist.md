@@ -28,6 +28,11 @@ Check two things:
 Send me the Rose log line `[AccountLogin] Closed the Riot Client (...)` and what happened. Do it 4 times
 (different accounts, some from the League client's own account panel).
 Logging in to the account that is already signed in doesn't restart anything.
+After a switch, the client's Troubleshooting panel must NOT show "League runs as administrator": the first
+version of this restart (21:22-22:20 on Nov 10) started the Riot Client with Rose's administrator rights, so
+no mod could be applied. It now starts through Explorer with normal rights. If the panel still shows it, quit
+the Riot Client from the system tray, start it from the Start menu, and tell me.
+Rose also closes old Account and Mod store windows when it starts, so a window always runs the current code.
 
 ## 3. Mod store: Installed, broken mods and Fix
 Open the Mod store from the new **shopping-bag button** in the League client's top bar (next to the new Account
