@@ -985,10 +985,14 @@ class ModStore:
         # 2) Guess mod info from page
         try:
             title = self.window.evaluate_js("document.title") or ""
-        except Exception:
+            if not title:
+                log.info("[ModStore] The page gave no title; naming the mod from its page address")
+        except Exception as e:
+            log.info(f"[ModStore] Could not read the page's title ({type(e).__name__}); naming the mod from its page address")
             title = ""
 
-        name = info.get("name") or title.split(" - ")[0].strip() or info.get("slug", "")
+        # shortcut: a name made from the page address loses the store's capitals and punctuation; read the name from the page another way once the log shows why the title fails
+        name = info.get("name") or title.split(" - ")[0].strip() or info.get("slug", "").replace("-", " ").title()
 
         try:
             page_text = self.window.evaluate_js("document.body.innerText.slice(0, 4000)") or ""
