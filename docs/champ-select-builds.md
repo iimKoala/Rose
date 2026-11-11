@@ -33,8 +33,10 @@ Lookup tables on the same page: `runes`, `itemData`, `summonerSpells`, `champion
 1. **Who.** Top 3 of the ranking list. When League gives an assigned lane, only players who mostly play that
    lane count (Talon's #1 is a jungler: his runes and Smite are wrong for mid).
 2. **What is shown.** A small panel in champ select: player name, rank and region, keystone and runes, spells,
-   start items, core items, skill order, and arrows to switch between the 3. Switching imports that player's
-   setup at once.
+   start items, core items, skill order, and arrows to switch between the 3. Nothing is imported until the
+   user presses the panel's **Import** button (the user after the first live test, Nov 11: "it shouldn't just
+   auto import. should be a clickable button"); stepping to another player or opponent brings the button back.
+   The panel is dragged by its title bar and remembers its place (the user, Nov 11: "window should be draggable").
 3. **What is imported**, through the League client's own local API, as other build tools do:
    rune page (one page Rose owns and overwrites, named after the player), summoner spells (Flash stays on the
    key it is on now), an item set for the in-game shop.

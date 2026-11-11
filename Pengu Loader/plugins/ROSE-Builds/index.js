@@ -12,6 +12,7 @@
   const AUTO = -1; // "versus": let Rose guess the lane opponent
   const GENERAL = 0; // "versus": the player's usual build
   const LANE_NAMES = { top: "Top", jungle: "Jungle", mid: "Mid", bot: "Bot", supp: "Support" };
+  const POSITION_KEY = "rose-builds-position";
 
   let bridge = null;
   let game = { championId: 0, lane: "", enemyIds: [] }; // what champ select shows now
@@ -20,6 +21,7 @@
   let busy = false;
   let again = false; // something changed while Rose was answering: ask once more
   let collapsed = false;
+  let position = null; // where the user dragged the panel: { left, top } in pixels; null = the default place
   const icons = { perks: {}, items: {}, spells: {} }; // id -> { name, iconPath }, from the client's own game data
 
   function log(message) {
@@ -107,8 +109,9 @@
     }
   }
 
-  // Ask Rose for the build the arrows point at; Rose imports it and answers what it did
-  async function refresh() {
+  // Ask Rose for the build the arrows point at. Rose imports it only when the user pressed Import
+  // (the user, Nov 11: "it shouldn't just auto import. should be a clickable button").
+  async function refresh(doImport) {
     if (busy) {
       again = true;
       return;
@@ -117,7 +120,7 @@
     render();
     const asked = game.championId;
     try {
-      const answer = await askRose({ championId: game.championId, lane: game.lane, enemyIds: game.enemyIds, playerIndex: choice.playerIndex, versus: choice.versus, import: true });
+      const answer = await askRose({ championId: game.championId, lane: game.lane, enemyIds: game.enemyIds, playerIndex: choice.playerIndex, versus: choice.versus, import: doImport === true });
       if (asked === game.championId) state = answer;
     } catch (e) {
       if (asked === game.championId) state = { success: false, error: e.message };
@@ -144,6 +147,40 @@
     const at = Math.max(0, options.indexOf(state.versus));
     choice.versus = options[(at + step + options.length) % options.length];
     refresh();
+  }
+
+  function place(panel) {
+    if (!position) return;
+    panel.style.left = position.left + "px";
+    panel.style.top = position.top + "px";
+    panel.style.transform = "none";
+  }
+
+  // Drag the panel by its title bar (the user, Nov 11: "window should be draggable"); the place is remembered
+  function startDrag(event, panel) {
+    if (event.target.tagName === "BUTTON") return;
+    const box = panel.getBoundingClientRect();
+    const grabX = event.clientX - box.left;
+    const grabY = event.clientY - box.top;
+    const move = (e) => {
+      position = {
+        left: Math.min(Math.max(0, e.clientX - grabX), window.innerWidth - 60),
+        top: Math.min(Math.max(0, e.clientY - grabY), window.innerHeight - 30),
+      };
+      place(panel);
+    };
+    const stop = () => {
+      document.removeEventListener("mousemove", move);
+      document.removeEventListener("mouseup", stop);
+      try {
+        localStorage.setItem(POSITION_KEY, JSON.stringify(position));
+      } catch (e) {
+        log(`The panel's place was not saved: ${e.message}`);
+      }
+    };
+    document.addEventListener("mousemove", move);
+    document.addEventListener("mouseup", stop);
+    event.preventDefault();
   }
 
   function el(tag, className, text) {
@@ -190,12 +227,14 @@
     if (!panel) {
       panel = el("div");
       panel.id = PANEL_ID;
+      place(panel);
       document.body.appendChild(panel);
     }
     panel.textContent = "";
     panel.className = collapsed ? "rose-builds-collapsed" : "";
 
     const head = el("div", "rose-builds-head");
+    head.addEventListener("mousedown", (event) => startDrag(event, panel));
     head.appendChild(el("span", "rose-builds-title", "Builds · onetricks.gg"));
     const toggle = el("button", "rose-builds-arrow", collapsed ? "+" : "–");
     toggle.addEventListener("click", () => {
@@ -245,7 +284,13 @@
     panel.appendChild(row("Skills", [el("span", "", build.skillOrder || "?")]));
 
     if (state.note) panel.appendChild(el("div", "rose-builds-note", state.note));
-    if (busy) panel.appendChild(el("div", "rose-builds-note", "Updating..."));
+    if (busy) {
+      panel.appendChild(el("div", "rose-builds-note", "Updating..."));
+    } else if (!state.imported) {
+      const button = el("button", "rose-builds-import", "Import runes, spells and items");
+      button.addEventListener("click", () => refresh(true));
+      panel.appendChild(button);
+    }
     for (const part of Object.values(state.imported || {})) {
       panel.appendChild(el("div", part.ok ? "rose-builds-done" : "rose-builds-error", part.text));
     }
@@ -256,6 +301,7 @@
       background: rgba(1, 10, 19, 0.94); border: 1px solid #785a28; color: #f0e6d2; font: 12px "LoL Display", "Segoe UI", sans-serif; padding: 8px 10px; }
     #${PANEL_ID}.rose-builds-collapsed { width: 190px; }
     #${PANEL_ID} .rose-builds-head, #${PANEL_ID} .rose-builds-who { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    #${PANEL_ID} .rose-builds-head { cursor: move; user-select: none; }
     #${PANEL_ID} .rose-builds-who { margin-top: 6px; }
     #${PANEL_ID} .rose-builds-title { color: #c8aa6e; letter-spacing: 0.05em; text-transform: uppercase; font-size: 11px; }
     #${PANEL_ID} .rose-builds-player, #${PANEL_ID} .rose-builds-versus { flex: 1; text-align: center; min-width: 0; }
@@ -263,6 +309,9 @@
     #${PANEL_ID} .rose-builds-rank { color: #a09b8c; font-size: 11px; }
     #${PANEL_ID} .rose-builds-arrow { background: #1e2328; border: 1px solid #785a28; color: #c8aa6e; cursor: pointer; min-width: 26px; height: 24px; }
     #${PANEL_ID} .rose-builds-arrow:hover { border-color: #c8aa6e; color: #f0e6d2; }
+    #${PANEL_ID} .rose-builds-import { margin-top: 8px; width: 100%; height: 28px; background: #1e2328; border: 1px solid #c8aa6e;
+      color: #f0e6d2; cursor: pointer; text-transform: uppercase; letter-spacing: 0.05em; font: inherit; }
+    #${PANEL_ID} .rose-builds-import:hover { background: #32281e; }
     #${PANEL_ID} .rose-builds-row { display: flex; align-items: center; gap: 4px; margin-top: 6px; }
     #${PANEL_ID} .rose-builds-label { width: 48px; color: #a09b8c; }
     #${PANEL_ID} .rose-builds-icon { width: 26px; height: 26px; border: 1px solid #3c3c41; vertical-align: middle; }
@@ -278,6 +327,12 @@
     } catch (e) {
       log(`Not started: ${e.message}`);
       return;
+    }
+    try {
+      const saved = JSON.parse(localStorage.getItem(POSITION_KEY) || "null");
+      if (saved && typeof saved.left === "number" && typeof saved.top === "number") position = saved;
+    } catch (e) {
+      position = null;
     }
     const style = el("style");
     style.textContent = STYLE;

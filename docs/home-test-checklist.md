@@ -62,21 +62,17 @@ Three more maps were checked against this patch on Nov 10 with Rose's own checke
 All of their files replace files the game still has. Install one from the store, pick it as the map, and try it in
 the Practice Tool. If a map crashes, send me the newest folder in LTK Manager's incidents (path below).
 
-## 6. Builds in champ select (new, Nov 11; not tried in a real client yet)
-Restart Rose (quit from the tray, then Start Rose.bat) so the League client loads the new ROSE-Builds plugin.
-Start a Practice Tool or a normal game and **lock a champion**. A panel "Builds · onetricks.gg" appears at the
-top of champ select within a few seconds:
-- The first of the top 3 players for your lane (name, rank, region), their runes, spells, start items, build
-  path and skill order. The **arrows beside the name** step through the 3 players.
-- Under it "Usual build" or "vs <champion>". Once enemies lock in, Rose guesses your lane opponent; the
-  **arrows beside it** step through the other enemies that make sense in your lane and back to the usual build.
-- At the bottom what Rose did: "Runes imported", "Summoner spells set", "Item set added to the shop".
-Check in the client: a rune page named "Rose: <player>" is selected (if all your pages were full, the page you
-had selected was overwritten, as you chose), your spells changed with Flash still on its key, and in the game's
-shop there is an item set "Rose: <player>".
-Tell me: where the panel sits and whether it covers anything, whether the icons show (or only numbers), and
-anything that was not imported. The "–" button folds the panel away.
-In the Practice Tool there are no enemies, so the opponent arrows only show in a real game.
+## 6. Builds in champ select (Nov 11: the panel worked in your first test; Import is now a button)
+Restart Rose (quit from the tray, then Start Rose.bat) so the League client loads the changed ROSE-Builds plugin.
+Lock a champion: the panel "Builds · onetricks.gg" shows the first of the top 3 players for your lane with
+their runes, spells, items and skill order. The arrows beside the name step through the 3 players; the arrows
+beside "Usual build" / "vs <champion>" step through the enemies that make sense in your lane.
+**Nothing is imported until you press "Import runes, spells and items".** After the press the panel lists what
+was done ("Runes imported", "Summoner spells set", "Item set added to the shop"); stepping to another player or
+opponent brings the button back, and nothing changes in the client until you press it again.
+Check: locking a champion and using the arrows must NOT change your rune page, spells or item sets.
+The panel can be **dragged by its title bar**; it stays inside the client window and opens in the same place
+next time.
 
 If anything goes wrong: tray > Open Logs folder. The account window's log is `account_window_*.log`;
 the store's is `mod_store_*.log` (never contains the signed download links). LTK Manager's crash reports are in
