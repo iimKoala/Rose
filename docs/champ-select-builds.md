@@ -38,14 +38,47 @@ Lookup tables on the same page: `runes`, `itemData`, `summonerSpells`, `champion
 3. **What is imported**, through the League client's own local API, as other build tools do:
    rune page (one page Rose owns and overwrites, named after the player), summoner spells (Flash stays on the
    key it is on now), an item set for the in-game shop.
-4. **Matchup.** When the enemy has locked a champion in the user's lane (or, with no lanes, the enemy champion
-   the chosen player has faced most), Rose looks in that player's 40 games for games against it and imports the
-   runes and items from those; with no such game it keeps the general setup and says so in the panel.
+4. **Matchup** (the user, Nov 10: "Guess on who's most likely, but can click through (clickable arrows) in
+   case someone else is in that lane. You can skip matchups that don't make sense (e.g. vs Braum top)").
+   Once enemies lock in, Rose guesses the lane opponent and shows "vs <champion>" with its own arrows to step
+   through the other enemies. An enemy makes sense in the user's lane when at least 5% of that champion's
+   ranked mains' games are in that lane (from the enemy champion's own ranking page: Braum is 99% support, so
+   "vs Braum top" is skipped); the likeliest is the one with the biggest share. With no lane known, all five
+   enemies can be stepped through. The build against the chosen enemy is the same player's page with
+   `?matchup=<ChampionName>` (their games against that champion only, up to 40); with no such game the panel
+   says so and keeps the general build.
 5. **Polite reading.** One ranking page per champion and at most 3 player pages, only when the user locks a
    champion; kept for the Rose session; no personal details are sent; on any failure the panel says so and
    nothing is changed.
 
-## Still to find before coding
+## Found on Nov 11 (tested with plain `requests`; each page answers in under a second)
 
-- The stat shards' field, and the matchup filter's address form.
-- The League client's rules for rune pages (how many pages, which one may be overwritten) and item sets.
+- Stat shards: `firstItemStats.all.all.popStat` (three ids, top row to bottom row). The same block has
+  `popKeystone`, `popRunes`, `sSpells`, `startingItems`, `popCore`, `popClassicPath` (full item paths), `boots`,
+  `popularItems`, `maxSkillOrders`.
+- Matchup: `/players/<puuid>?matchup=Graves` (the site's champion name; an id gives 404) returns only the
+  games against that champion with the same blocks. `?role=jungle` also works on player pages. The ranking
+  page ignores both (it filters in the browser), so Rose filters the list itself by `mainPositions` and by
+  region (the page's default "Major" tab: KR, EUW1, NA1).
+- The reader is `main/onetricks.py` (Continue created it from Claude's tested code): `page_props`,
+  `top_players`, `lane_shares`, `likely_opponents`, `player_build`, `champion_key`.
+
+## The League client's side (from the community schema of its local API, and names found in LeagueClient.exe)
+
+- Rune pages: `GET /lol-perks/v1/pages` (each: `id`, `name`, `isEditable`, `isDeletable`, `current`,
+  `primaryStyleId`, `subStyleId`, `selectedPerkIds`), `POST /lol-perks/v1/pages`, `PUT` and `DELETE
+  /lol-perks/v1/pages/{id}`, `PUT /lol-perks/v1/currentpage` (the page id), `GET /lol-perks/v1/inventory`
+  (`ownedPageCount`), `GET /lol-perks/v1/styles` (each tree's `slots[].perks`: the order `selectedPerkIds`
+  needs, since the site gives the six runes unordered).
+- Item sets: `GET` and `PUT /lol-item-sets/v1/item-sets/{summonerId}/sets` (`itemSets[]`: `title`, `uid`,
+  `associatedChampions`, `associatedMaps`, `blocks[] {type, items[] {id, count}}`, `map`, `mode`, `type`,
+  `sortrank`, `startedFrom`, `preferredItemSlots`). PUT replaces the whole list: keep the user's own sets.
+- Spells: `PATCH /lol-champ-select/v1/session/my-selection` with `spell1Id`, `spell2Id`.
+
+## Build steps
+
+1. Reader (`main/onetricks.py`): done.
+2. Import (`main/build_import.py`): rune page, spells, item set, on a fake League client in tests.
+3. Bridge messages (`pengu/communication/build_handlers.py`) and the lane / enemy logic.
+4. The panel in champ select (a new Pengu plugin) with the two sets of arrows.
+5. Live test by the user in a Practice Tool or normal game.
