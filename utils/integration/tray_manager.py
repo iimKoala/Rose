@@ -324,6 +324,12 @@ class TrayManager:
 
     def _run_tray(self):
         """Run the tray icon in a separate thread"""
+        try:  # windows an earlier Rose left open still run that Rose's code
+            from main.account_gui import close_leftover_windows
+
+            close_leftover_windows()
+        except Exception as e:
+            log.debug(f"Could not close leftover Rose windows: {e}")
         try:
             # Store base icon for later use
             self._base_icon_image = self._get_icon_image()

@@ -876,22 +876,52 @@ def show_account_switcher(parent: Optional[tk.Tk] = None) -> AccountSwitchingGUI
 
 _store_proc = None
 STORE_TITLE = "Rose - Mod store"  # main/mod_store.py's window title; a status may follow it
+ACCOUNTS_TITLE = "Rose - Accounts"  # main/account_window.py's window title
+ROSE_WINDOW_TITLES = (ACCOUNTS_TITLE, STORE_TITLE, "Rose - Installed mods", "Rose - Install mod")
 
 
-def _show_open_store() -> bool:
-    """Bring the mod store's window to the front if one is open, whichever Rose process opened it"""
+def _rose_windows(*titles: str) -> list:
+    """Handles of Rose's own visible windows whose title starts with one of *titles*"""
     user32 = ctypes.windll.user32
     found = []
 
     @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
     def visit(handle, _):
-        title = ctypes.create_unicode_buffer(64)
+        title, kind = ctypes.create_unicode_buffer(64), ctypes.create_unicode_buffer(64)
         user32.GetWindowTextW(handle, title, 64)
-        if title.value.startswith(STORE_TITLE) and user32.IsWindowVisible(handle):
+        user32.GetClassNameW(handle, kind, 64)
+        # The window class too (pywebview's windows): a browser tab could carry the same title
+        if title.value.startswith(titles) and kind.value.startswith("WindowsForms") and user32.IsWindowVisible(handle):
             found.append(handle)
-        return not found  # stop at the first one
+        return True
 
     user32.EnumWindows(visit, 0)
+    return found
+
+
+def close_leftover_windows() -> int:
+    """Close the Account and store windows an earlier Rose left open; called once when Rose starts.
+
+    They are separate programs that outlive Rose and keep running the code they started with
+    (Nov 10: a window from before a fix switched accounts the old way). Returns how many it closed.
+    """
+    handles = _rose_windows(*ROSE_WINDOW_TITLES)
+    for handle in handles:
+        ctypes.windll.user32.PostMessageW(handle, 0x0010, 0, 0)  # WM_CLOSE, as the window's own X does
+    if handles:
+        log.info(f"Closed {len(handles)} Rose window(s) left open by an earlier Rose")
+    return len(handles)
+
+
+def _show_open_store() -> bool:
+    """Bring the mod store's window to the front if one is open, whichever Rose process opened it"""
+    return _show_window(STORE_TITLE)
+
+
+def _show_window(title: str) -> bool:
+    """Bring Rose's window with this title to the front; False if none is open"""
+    user32 = ctypes.windll.user32
+    found = _rose_windows(title)
     if not found:
         return False
     if not user32.IsIconic(found[0]):
@@ -928,7 +958,8 @@ def open_account_switcher_thread(parent: Optional[tk.Tk] = None) -> None:
     global _window_proc
     if importlib.util.find_spec("webview") is not None and not getattr(sys, "frozen", False):
         if _window_proc is not None and _window_proc.poll() is None:
-            log.info("Account window is already open")
+            _show_window(ACCOUNTS_TITLE)
+            log.info("Account window is already open: brought it to the front")
             return
         _window_proc = subprocess.Popen(
             [sys.executable, "-m", "main.account_window"],
