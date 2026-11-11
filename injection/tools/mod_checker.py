@@ -112,3 +112,14 @@ def rejected(verdict: dict) -> List[dict]:
         if isinstance(rule, dict) and rule.get("severity") in REJECTED_SEVERITIES
         and int(rule.get("count") or 0) > int(rule.get("fixable") or 0)
     ]
+
+
+def warnings(verdict: dict) -> List[dict]:
+    """The flaws LTK Manager can't repair that don't stop the mod: it plays, with something missing (its sound...)"""
+    return [
+        {"rule": str(rule.get("rule") or ""), "title": str(rule.get("title") or ""),
+         "description": str(rule.get("description") or "")}
+        for rule in verdict.get("rules") or []
+        if isinstance(rule, dict) and rule.get("severity") == "warning"
+        and int(rule.get("count") or 0) > int(rule.get("fixable") or 0)
+    ]

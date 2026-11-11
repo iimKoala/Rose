@@ -803,6 +803,10 @@ function showHealth(row, mod) {
     } else if (mod.health === "healthy" || mod.health === "repairable") {
         line.className += " ok";
         line.textContent = mod.repaired ? "Fixed " + mod.repaired + " problem(s): works with this patch" : "Works with this patch";
+    } else if (mod.health === "unrepairable") {
+        // checked: no problem that stops it, but a flaw the checker can't repair (Darkrai: no sound)
+        var flaws = mod.warnings || [];
+        line.textContent = "Works, with a flaw that can't be repaired" + (flaws.length ? ": " + (flaws[0].description || flaws[0].title) : "");
     } else {
         line.textContent = "Not checked" + (mod.health ? " (" + mod.health + ")" : "");
     }
@@ -1125,7 +1129,7 @@ class ModStore:
         # 9) Result
         if result.get("success"):
             health = (result.get("health") or {}).get("health") or "checked"
-            self.show_status("Installed " + name + (" (old copy replaced)" if result.get("replaced") else "") + " - LTK Manager: " + health)
+            self.show_status("Installed " + name + (" (old copy replaced)" if result.get("replaced") else "") + " - LTK Manager: " + {"unrepairable": "works, with a flaw it can't repair"}.get(health, health))
         else:
             self.show_status("Not installed: " + str(result.get("error")))
 

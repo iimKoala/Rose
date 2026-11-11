@@ -285,8 +285,12 @@ class OverlayManager:
         for problem in problems:
             log.warning(f"[MODCHECK] {display_name} will not work in game: {problem['title']} - "
                         f"{problem['description']}")
-        return {"health": health, "repaired": repaired, "fixable": int(verdict.get("fixable") or 0),
-                "problems": problems}
+        result = {"health": health, "repaired": repaired, "fixable": int(verdict.get("fixable") or 0),
+                  "problems": problems}
+        flaws = mod_checker.warnings(verdict)
+        if flaws:
+            result["warnings"] = flaws  # only when there are some: the mod plays, with something missing
+        return result
 
     def _new_session(self, ltf: LtfSession) -> dict:
         return {
