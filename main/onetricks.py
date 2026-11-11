@@ -145,13 +145,16 @@ def player_build(player_page: dict, champion_id: int) -> Optional[dict]:
         path = [int(item) for item in _most_used(paths) or _most_used(stats.get("popCore")) or []]
         other = [int(item) for item, share in stats.get("popularItems") or [] if share >= 0.1 and int(item) not in path]
         order = (stats.get("maxSkillOrders") or [{}])[0].get("order") or []
+        boots = int(_most_used(stats.get("boots")) or 0)
+        timing = [int(item) for item in (stats.get("bootsTimingSequences") or {}).get(str(boots)) or []]
         return {
             "games": len(games["matchHistory"]),
             "keystone": int(keystone), "primaryStyle": int(primary), "subStyle": int(secondary),
             "perks": [int(perk) for perk in perks], "shards": [int(shard) for shard in stats.get("popStat") or []],
             "spells": [int(spell) for spell in _most_used(stats.get("sSpells")) or []],
             "startItems": [int(item) for item in _most_used(stats.get("startingItems")) or []],
-            "path": path, "boots": int(_most_used(stats.get("boots")) or 0), "otherItems": other,
+            "path": path, "boots": boots, "bootsAfter": timing.index(boots) if boots in timing else len(path),
+            "otherItems": other,
             "skillOrder": " > ".join(SKILL_KEYS[slot] for slot in order if slot in (0, 1, 2)),
         }
     except (IndexError, KeyError, TypeError, ValueError) as e:
