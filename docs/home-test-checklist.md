@@ -15,16 +15,19 @@ On this first start 1.5.6 moves your map, font and announcer mods into LTK Manag
 start hidden for it). It asks once: "Do you want a backup of your mods on your desktop first?" (about 460 MB):
 either answer is fine. Rose's copies of those four go; nothing else changes.
 
-## 2. No more "unknown player" (Rose waits 20 s after the sign-in before Play)
+## 2. No more "unknown player" (Rose restarts the Riot Client for each switch)
 Tray > Account Switcher > **LOG IN** on an account that is not signed in. Don't touch anything.
-After the Riot Client signs in, Rose now waits about 20 s before it presses Play (your idea, Nov 10): the Riot Client
-just sits there meanwhile, that's expected. Logging in to the account that is already signed in doesn't wait.
-The **first** League should open with the right player: no "unknown player", no restart.
-If "unknown player" still shows, Rose's safety net closes it and presses Play again (no second 20 s wait).
-Either way, send me the Rose log lines that start with `[AccountLogin] Waiting` and `[AccountLogin] Made League's
-sign-in:` (it should end in "(authorized)"), and say whether the first League had the right player.
-Do it 4 times (different accounts, some from the League client's own account panel): on Nov 10, without the wait,
-2 of 2 failed.
+Rose signs the old account out, then **closes the Riot Client and starts it again** (a few seconds), signs in and
+presses Play. That's on purpose: Riot's own logs (Nov 10) show a Riot Client that already held one account starts
+League wrong for the next one ("unknown player" in 12 switches of 16), while a freshly started one worked 3 times
+in 3. The 20 s wait is gone: it waited 28 s at 20:34 and still failed.
+Check two things:
+- The **first** League opens with the right player: no "unknown player", no restart by Rose.
+- **Start Game / Find Match works** (the ready check is accepted). On Nov 10 it failed 4 times in a row after a
+  switch from the EU account to the NA one: do at least one switch between those two.
+Send me the Rose log line `[AccountLogin] Closed the Riot Client (...)` and what happened. Do it 4 times
+(different accounts, some from the League client's own account panel).
+Logging in to the account that is already signed in doesn't restart anything.
 
 ## 3. Mod store: Installed, broken mods and Fix
 Open the Mod store from the new **shopping-bag button** in the League client's top bar (next to the new Account
@@ -33,6 +36,9 @@ Mahoraga, Coven Qiyana ASU, Map Forcer, Rift of the Unbound, Original TF2 Font, 
 Under each, after a few seconds: "Works with this patch", "Kept in LTK Manager's library" (the four moved in step 1),
 or for Talon and Qiyana "Needs a repair: N problem(s) that can crash the game" with a **Fix** button.
 Press Fix on Talon: it should say "Fixed 28 problem(s): works with this patch".
+
+Then click on the League client so the store is behind it, and press the shopping-bag button again: the store
+should come to the front (it used to do nothing). It also opens about 0.3 s sooner.
 
 ## 4. Mod store: Qiyana by reinstalling, then a game
 Install **Coven Qiyana** again from the store instead of pressing Fix: Rose repairs it on the way in (79 fixes; the
@@ -43,8 +49,13 @@ with "Missing Game Data"). If a mod ever crashes a game again, Troubleshooting n
 loading a mod" with the mods' names, instead of "Injection failed".
 
 ## 5. Maps (optional)
-Rose picks one map mod at a time. To use Map Forcer with Rift of the Unbound, delete Map Forcer and install it again
-from the store as **Other mod**, then pick Rift of the Unbound as the map. Try it in the Practice Tool first.
+Rose picks one map mod at a time. Map Forcer is not needed (Nov 10): Rift of the Unbound works without it.
+Three more maps were checked against this patch on Nov 10 with Rose's own checker (not played in a game yet):
+- **DARK Mode Summoner's Rift** (p1mek, built for patch 16.1): 200 problems that crash the game. Rose repairs all
+  200 when you install it from the store; the repaired map then passes the check.
+- **Winter Rift 2025 (Season 25 Version)** (TheKillerey) and **Hexed Rift** (Aropatnik): pass as they are.
+All of their files replace files the game still has. Install one from the store, pick it as the map, and try it in
+the Practice Tool. If a map crashes, send me the newest folder in LTK Manager's incidents (path below).
 
 If anything goes wrong: tray > Open Logs folder. The account window's log is `account_window_*.log`;
 the store's is `mod_store_*.log` (never contains the signed download links). LTK Manager's crash reports are in

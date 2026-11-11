@@ -30,6 +30,7 @@ log = get_logger()
 
 GAME_PROCESS = "League of Legends.exe"
 LEAGUE_CLIENT_PROCESSES = {"LeagueClient.exe", "LeagueClientUx.exe", "LeagueClientUxRender.exe"}
+RIOT_CLIENT_PROCESSES = {"RiotClientServices.exe", "Riot Client.exe", "RiotClientCrashHandler.exe"}
 RIOT_CLIENT_LOCKFILE = Path(os.environ.get("LOCALAPPDATA", "")) / "Riot Games" / "Riot Client" / "Config" / "lockfile"
 RIOT_CLIENT_INSTALLS = Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData")) / "Riot Games" / "RiotClientInstalls.json"
 RIOT_CLIENT_FALLBACK = Path(r"C:\Riot Games\Riot Client\RiotClientServices.exe")
@@ -42,7 +43,6 @@ LEAGUE_SIGN_IN_REQUEST = {  # what League's own sign-in has (Riot Client, Nov 10
     "clientId": "lol",
     "scope": ["openid", "offline_access", "lol", "ban", "account", "lol_region", "summoner"],
 }
-PLAY_DELAY_AFTER_SIGN_IN_S = 20.0  # the user's test (Nov 10): the first Play no sooner than this after a sign-in
 
 _switch_lock = threading.Lock()  # one switch at a time
 
@@ -271,6 +271,18 @@ def _start_riot_client(*args: str) -> None:
     subprocess.Popen([str(exe), *args], cwd=str(exe.parent), close_fds=True)
 
 
+def _close_riot_client(timeout: float = 15.0) -> None:
+    """Close every Riot Client process, so the next one starts fresh. Only called signed out, with League closed."""
+    procs = [p for p in psutil.process_iter(["name"]) if p.info["name"] in RIOT_CLIENT_PROCESSES]
+    for proc in procs:
+        try:
+            proc.terminate()
+        except psutil.Error:
+            pass
+    _, alive = psutil.wait_procs(procs, timeout=timeout)
+    log.info(f"[AccountLogin] Closed the Riot Client ({len(procs)} processes, {len(alive)} still running)")
+
+
 def _league_client_running() -> bool:
     return any(p.info["name"] in LEAGUE_CLIENT_PROCESSES for p in psutil.process_iter(["name"]))
 
@@ -392,22 +404,12 @@ def _league_loaded(timeout: float = 45.0) -> bool:
     return _wait(loaded, timeout, interval=3.0) and not wrong_player
 
 
-def _start_league_for(account, signed_in_at: Optional[float] = None) -> tuple[bool, str]:
-    """Make League's sign-in and press Play once the sign-in has settled; check League loaded the player, restart once if not.
-
-    *signed_in_at* (time.monotonic()) is when a sign-in just finished: the first Play waits until
-    PLAY_DELAY_AFTER_SIGN_IN_S after it.
-    """
+def _start_league_for(account) -> tuple[bool, str]:
+    """Make League's sign-in and press Play once the sign-in has settled; check League loaded the player, restart once if not"""
     for attempt in (1, 2):
         if not _wait_ready_to_play(account):
             # Unknown states shouldn't block Play: the loaded check below catches a League that fails
             log.warning(f"[AccountLogin] Riot Client not ready to start League ({_not_ready_reason()}); trying anyway")
-        if attempt == 1 and signed_in_at is not None:
-            remaining = PLAY_DELAY_AFTER_SIGN_IN_S - (time.monotonic() - signed_in_at)
-            if remaining > 0:
-                log.info(f"[AccountLogin] Waiting {remaining:.0f} s before pressing Play "
-                         f"({PLAY_DELAY_AFTER_SIGN_IN_S:.0f} s after the sign-in)")
-                time.sleep(remaining)
         _forget_league_sign_in()
         _make_league_sign_in()
         if not _launch_league():
@@ -568,8 +570,13 @@ def switch_to_account(account_id: str, progress: Callable[[str], None] = lambda 
             progress("Signing out of the Riot Client...")
             if not _sign_out_and_stay_out():
                 return False, "Couldn't sign out of the Riot Client"
+            # A Riot Client that has held another account starts League wrong for the next one (its logs, Nov 10):
+            # "unknown player" in 12 switches of 16, and the ready check can stay on the old account's region.
+            # A freshly started Riot Client loaded the player 3 times in 3.
+            progress("Restarting the Riot Client...")
+            _close_riot_client()
 
-        # Bring the Riot Client window up: once League has started it can be hidden, with no sign-in fields to find
+        # Start it again, or bring its window up: once League has started it can be hidden, with no sign-in fields to find
         _start_riot_client()
 
         progress("Filling in the sign-in...")
@@ -604,7 +611,7 @@ def switch_to_account(account_id: str, progress: Callable[[str], None] = lambda 
         get_account_manager().set_login_error(account.id, "")  # this login works
         progress("Starting League...")
         log.info(f"[AccountLogin] Switched to account {account.id}")
-        return _start_league_for(account, signed_in_at=time.monotonic())
+        return _start_league_for(account)
     except Exception as e:
         log.error(f"[AccountLogin] Switch failed: {e}")
         return False, f"Switch failed: {e}"
