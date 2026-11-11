@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""What the champ select builds panel shows and imports.
+
+Ties main/onetricks.py (reading the site) to main/build_import.py (writing to the League client). The panel
+(a Pengu plugin) sends what it sees in champ select and gets back the three players, the chosen player's
+build, the enemies that make sense as lane opponent, and what was imported. Design: docs/champ-select-builds.md.
+"""
+
+import threading
+
+from main import onetricks
+from main.build_import import import_build
+from utils.core.logging import get_logger
+
+log = get_logger()
+
+LCU_LANES = {"top": "top", "jungle": "jungle", "middle": "mid", "bottom": "bot", "utility": "supp"}
+PLAYERS_SHOWN = 3
+AUTO, GENERAL = -1, 0  # "versus" values from the panel: guess the lane opponent / the usual build
+UNKNOWN_SHARES = dict.fromkeys(onetricks.LANES, 0.2)  # a champion whose page can't be read may be anywhere
+
+# Kept for the Rose session, so each page is read once. Only what Rose uses is kept, not the pages (0.5 MB each).
+_rankings = {}  # champion name -> (its major-region players in rank order, its lane shares)
+_builds = {}  # (puuid, champion id, matchup name) -> build or None
+_lock = threading.Lock()
+
+
+def _ranking(champion: str) -> tuple:
+    with _lock:
+        if champion in _rankings:
+            return _rankings[champion]
+    page = onetricks.page_props(onetricks.ranking_path(champion))
+    found = (onetricks.top_players(page, count=100000), onetricks.lane_shares(page))
+    with _lock:
+        _rankings[champion] = found
+    return found
+
+
+def _build(puuid: str, champion_id: int, matchup: str = ""):
+    key = (puuid, champion_id, matchup)
+    with _lock:
+        if key in _builds:
+            return _builds[key]
+    page = onetricks.page_props(onetricks.player_path(puuid), {"matchup": matchup} if matchup else None)
+    found = onetricks.player_build(page, champion_id)
+    with _lock:
+        _builds[key] = found
+    return found
+
+
+def _players(champion: str, lane: str) -> list:
+    """The three players shown: the best who mostly play *lane*, filled up from the rest when that lane has few"""
+    everyone = _ranking(champion)[0]
+    players = [player for player in everyone if not lane or player["lane"] == lane][:PLAYERS_SHOWN]
+    players += [player for player in everyone if player not in players][:PLAYERS_SHOWN - len(players)]
+    return players
+
+
+def _opponents(enemy_ids: list, names: dict, lane: str) -> list:
+    """The enemy champions that make sense in *lane*, likeliest first"""
+    shares = {}
+    for enemy in enemy_ids:
+        if not names.get(enemy):
+            continue
+        try:
+            shares[enemy] = _ranking(names[enemy])[1]
+        except onetricks.OnetricksError as e:
+            log.info(f"[BUILDS] No lane data for {names[enemy]} ({e}); keeping it as a possible opponent")
+            shares[enemy] = UNKNOWN_SHARES
+    return onetricks.likely_opponents(shares, lane)
+
+
+def panel_state(lcu, names: dict, champion_id: int, lcu_lane: str = "", enemy_ids=(), player_index: int = 0,
+                versus: int = AUTO, do_import: bool = True) -> dict:
+    """Everything the panel shows for one choice of player and opponent, importing it when *do_import*.
+
+    *names* is {champion id: the site's spelling} (the League client's champion "alias"). *versus* is an enemy
+    champion id, AUTO (the likeliest lane opponent, when the lane is known) or GENERAL (the usual build).
+    Raises onetricks.OnetricksError with a message for the user when the site can't give a build.
+    """
+    champion = names.get(champion_id, "")
+    lane = LCU_LANES.get(lcu_lane or "", "")
+    players = _players(champion, lane)
+    if not players:
+        raise onetricks.OnetricksError("onetricks.gg lists no players for this champion")
+    index = player_index % len(players)
+    player = players[index]
+    opponents = _opponents(list(enemy_ids), names, lane)
+    if versus == AUTO:
+        versus = opponents[0] if lane and opponents else GENERAL
+    elif versus not in opponents:
+        versus = GENERAL
+
+    build, against, note = _build(player["puuid"], champion_id), "", ""
+    if versus:
+        matchup = _build(player["puuid"], champion_id, names[versus])
+        if matchup:
+            build, against = matchup, names[versus]
+        else:
+            note = f"No recent game against {names[versus]}: this is the usual build"
+    if not build:
+        raise onetricks.OnetricksError(f"{player['name']} has no recent games on this champion")
+    return {
+        "players": [{key: p[key] for key in ("name", "region", "tier", "lp", "games", "winrate", "lane")} for p in players],
+        "playerIndex": index, "build": build, "opponents": opponents, "versus": versus, "note": note,
+        "imported": import_build(lcu, build, champion_id, player["name"], against) if do_import else None,
+    }
