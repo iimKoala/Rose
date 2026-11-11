@@ -253,6 +253,9 @@ class AccountManager:
             account = self.accounts.get(account_id)
             if not account:
                 return False
+            seen = (riot_id or account.riot_id, tier, division, lp, level, last_season)
+            if seen == (account.riot_id, account.tier, account.division, account.lp, account.level, account.last_season):
+                return True  # nothing new: don't rewrite accounts.json on every 60 s check
             if riot_id:
                 account.riot_id = riot_id
             account.tier = tier

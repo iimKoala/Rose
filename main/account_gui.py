@@ -4,6 +4,7 @@
 Account Switching GUI - Window for managing and switching between accounts
 """
 
+import ctypes
 import importlib.util
 import subprocess
 import sys
@@ -874,17 +875,45 @@ def show_account_switcher(parent: Optional[tk.Tk] = None) -> AccountSwitchingGUI
 
 
 _store_proc = None
+STORE_TITLE = "Rose - Mod store"  # main/mod_store.py's window title; a status may follow it
+
+
+def _show_open_store() -> bool:
+    """Bring the mod store's window to the front if one is open, whichever Rose process opened it"""
+    user32 = ctypes.windll.user32
+    found = []
+
+    @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+    def visit(handle, _):
+        title = ctypes.create_unicode_buffer(64)
+        user32.GetWindowTextW(handle, title, 64)
+        if title.value.startswith(STORE_TITLE) and user32.IsWindowVisible(handle):
+            found.append(handle)
+        return not found  # stop at the first one
+
+    user32.EnumWindows(visit, 0)
+    if not found:
+        return False
+    if not user32.IsIconic(found[0]):
+        user32.ShowWindow(found[0], 6)  # SW_MINIMIZE: from a background program a plain SetForegroundWindow only flashes the taskbar
+    user32.ShowWindow(found[0], 9)  # SW_RESTORE
+    user32.SetForegroundWindow(found[0])
+    return True
 
 
 def open_mod_store() -> None:
-    """Start the mod store window (python -m main.mod_store) unless it is already open."""
+    """Start the mod store window, or bring it to the front if it is already open."""
     global _store_proc
+    if _show_open_store():
+        log.info("Mod store is already open: brought it to the front")
+        return
     if _store_proc is not None and _store_proc.poll() is None:
-        log.info("Mod store is already open")  # shortcut: does not bring it to the front; add that if it gets lost behind windows
+        log.info("Mod store is still starting")
         return
     rose_dir = Path(__file__).resolve().parent.parent
+    # The file itself, not "-m main.mod_store": importing the main package loads all of Rose first (0.8 s, against 0.5 s)
     _store_proc = subprocess.Popen(
-        [sys.executable, "-m", "main.mod_store"],
+        [sys.executable, "-c", "import runpy; runpy.run_path('main/mod_store.py', run_name='__main__')"],
         cwd=str(rose_dir),
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
