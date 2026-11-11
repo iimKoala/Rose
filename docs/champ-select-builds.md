@@ -75,10 +75,13 @@ Lookup tables on the same page: `runes`, `itemData`, `summonerSpells`, `champion
   `sortrank`, `startedFrom`, `preferredItemSlots`). PUT replaces the whole list: keep the user's own sets.
 - Spells: `PATCH /lol-champ-select/v1/session/my-selection` with `spell1Id`, `spell2Id`.
 
-## Build steps
+## Build steps (all written Nov 11; step 5 is the user's)
 
-1. Reader (`main/onetricks.py`): done.
-2. Import (`main/build_import.py`): rune page, spells, item set, on a fake League client in tests.
-3. Bridge messages (`pengu/communication/build_handlers.py`) and the lane / enemy logic.
-4. The panel in champ select (a new Pengu plugin) with the two sets of arrows.
-5. Live test by the user in a Practice Tool or normal game.
+1. Reader: `main/onetricks.py`.
+2. Import: `main/build_import.py` (tested on a fake League client).
+3. Choice of players, opponent and build: `main/build_service.py`; the `builds-get` message:
+   `pengu/communication/build_handlers.py`, wired into `message_handler.py` (by hand: that file is too big
+   for the local model).
+4. The panel: `Pengu Loader/plugins/ROSE-Builds` (tested on a fake client; never run in the real client yet).
+5. Live test by the user: step 6 of `docs/home-test-checklist.md`. Unknowns until then: where the panel
+   sits, whether the client's icon paths show, and whether the client takes the rune page and item set as sent.

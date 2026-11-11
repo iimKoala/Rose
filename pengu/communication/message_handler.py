@@ -34,6 +34,7 @@ from utils.core.safe_extract import MOD_ARCHIVE_SUFFIXES
 from utils.core.utilities import get_base_skin_id_for_chroma
 from ui.handlers.randomization_handler import cancel_random_mode_for_selection
 from .account_handlers import AccountHandlersMixin
+from .build_handlers import BuildHandlersMixin
 from .mod_store_handlers import ModStoreHandlersMixin
 from utils.system.admin_utils import (
     is_admin,
@@ -84,6 +85,8 @@ BACKGROUND_MESSAGE_TYPES = frozenset({
     "delete-category-mods",
     "rename-champion-mod",
     "rename-category-mod",
+    # Champ select builds: reads onetricks.gg pages, which takes seconds; off the bridge's event loop
+    "builds-get",
     # Mod store: imports, LTK checks and LCU lookups take seconds; off the bridge's event loop
     "mod-store-install",
     "mod-store-installed",
@@ -241,7 +244,7 @@ def _choose_mod_image_file() -> Optional[Path]:
                 pass
 
 
-class MessageHandler(AccountHandlersMixin, ModStoreHandlersMixin):
+class MessageHandler(AccountHandlersMixin, BuildHandlersMixin, ModStoreHandlersMixin):
     """Handles routing and processing of WebSocket messages"""
     
     def __init__(
@@ -461,6 +464,9 @@ class MessageHandler(AccountHandlersMixin, ModStoreHandlersMixin):
             pass
         # Mod store messages (the Rose mod store window): routed in mod_store_handlers.py
         elif self._route_mod_store_message(payload_type, payload):
+            pass
+        # Champ select builds (the ROSE-Builds plugin): routed in build_handlers.py
+        elif self._route_build_message(payload_type, payload):
             pass
         elif payload.get("skin"):
             # Handle skin detection message
