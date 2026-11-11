@@ -950,7 +950,13 @@ def open_mod_store() -> None:
     log.info("Mod store started")
 
 
-_window_proc = None  # the new account window (python -m main.account_window), one at a time
+_window_proc = None  # the new account window (main/account_window.py as its own program), one at a time
+# Runs main/account_window.py with an empty stand-in for the main package, so main/__init__.py, which loads
+# all of Rose, is not run first (0.85 s against 0.6 s, Nov 11). The window only imports files of the main folder.
+ACCOUNT_WINDOW_START = (
+    "import sys, types; package = types.ModuleType('main'); package.__path__ = ['main']; "
+    "sys.modules['main'] = package; import runpy; runpy.run_module('main.account_window', run_name='__main__')"
+)
 
 
 def open_account_switcher_thread(parent: Optional[tk.Tk] = None) -> None:
@@ -962,7 +968,7 @@ def open_account_switcher_thread(parent: Optional[tk.Tk] = None) -> None:
             log.info("Account window is already open: brought it to the front")
             return
         _window_proc = subprocess.Popen(
-            [sys.executable, "-m", "main.account_window"],
+            [sys.executable, "-c", ACCOUNT_WINDOW_START],
             cwd=str(get_app_dir()),
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )

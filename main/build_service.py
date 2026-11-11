@@ -8,6 +8,7 @@ build, the enemies that make sense as lane opponent, and what was imported. Desi
 """
 
 import threading
+from concurrent.futures import ThreadPoolExecutor
 
 from main import onetricks
 from main.build_import import import_build
@@ -57,17 +58,20 @@ def _players(champion: str, lane: str) -> list:
     return players
 
 
+def _lane_shares(champion: str) -> dict:
+    try:
+        return _ranking(champion)[1]
+    except onetricks.OnetricksError as e:
+        log.info(f"[BUILDS] No lane data for {champion} ({e}); keeping it as a possible opponent")
+        return UNKNOWN_SHARES
+
+
 def _opponents(enemy_ids: list, names: dict, lane: str) -> list:
     """The enemy champions that make sense in *lane*, likeliest first"""
-    shares = {}
-    for enemy in enemy_ids:
-        if not names.get(enemy):
-            continue
-        try:
-            shares[enemy] = _ranking(names[enemy])[1]
-        except onetricks.OnetricksError as e:
-            log.info(f"[BUILDS] No lane data for {names[enemy]} ({e}); keeping it as a possible opponent")
-            shares[enemy] = UNKNOWN_SHARES
+    known = [enemy for enemy in enemy_ids if names.get(enemy)]
+    # Three pages at a time: five one after another took 2.2 s when the enemies locked in (Nov 11)
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        shares = dict(zip(known, pool.map(lambda enemy: _lane_shares(names[enemy]), known)))
     return onetricks.likely_opponents(shares, lane)
 
 
