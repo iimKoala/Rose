@@ -60,7 +60,9 @@ def read_current_account(lcu: LCU) -> Optional[Dict[str, Any]]:
 
     if solo_queue:
         tier = solo_queue.get("tier", "")
-        division = solo_queue.get("rank", "")
+        division = solo_queue.get("division", "")
+        if division == "NA":
+            division = ""
         lp = solo_queue.get("leaguePoints", 0)
         prev_tier = solo_queue.get("previousSeasonEndTier", "")
         prev_div = solo_queue.get("previousSeasonEndDivision", "")
