@@ -27,15 +27,21 @@ function cardHtml(account) {
       '<br><span class="card-subtext">Sign in once to fill in Riot ID and rank</span>';
   }
 
-  let emblemHtml = "";
+  let warningHtml = "";
   if (account.loginError === "wrong_login") {
-    emblemHtml += '<div class="card-warning">Wrong username or password: edit this account</div>';
+    warningHtml = '<div class="card-warning">Wrong username or password: edit this account</div>';
   }
+  let emblemHtml = "";
   if (!isUnranked) {
     emblemHtml +=
       '<img class="card-emblem" src="emblems/' +
       escapeHtml(tier.toLowerCase()) +
       '.png" alt="">';
+  } else {
+    // unranked: the diamond outline of the logging-in screen (index.html), dimmed in style.css
+    emblemHtml +=
+      '<svg class="card-emblem unranked" viewBox="0 0 100 100">' +
+      '<polygon points="50,5 95,50 50,95 5,50" fill="none" stroke="var(--gold)" stroke-width="2"/></svg>';
   }
 
   let divisionHtml = "";
@@ -100,13 +106,17 @@ function cardHtml(account) {
     levelBadge +
     activeBadge +
     "</div>" +
-    emblemHtml +
+    warningHtml +
     '<div class="card-rank">' +
+    emblemHtml +
+    '<div class="card-rank-info">' +
+    '<div class="card-tier">' +
     escapeHtml(tierDisplay) +
-    " " +
     divisionHtml +
     "</div>" +
     lpHtml +
+    "</div>" +
+    "</div>" +
     lastSeasonHtml +
     noteHtml +
     '<button class="card-login login-btn">LOG IN</button>' +
