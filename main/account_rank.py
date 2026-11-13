@@ -4,8 +4,25 @@ Account Rank - Read current account rank from the League client LCU API
 """
 
 from typing import Optional, Dict, Any
+from urllib.parse import quote
 
 from lcu.core.client import LCU
+
+
+def _solo_rank(ranked_stats: dict) -> Dict[str, Any]:
+    """Tier, division, LP and last season's end rank in solo queue, from the client's ranked stats"""
+    solo_queue = next((queue for queue in ranked_stats.get("queues") or []
+                       if queue.get("queueType") == "RANKED_SOLO_5x5"), None) or {}
+    # "NA" is the client's word for no division: unranked, and Master and above
+    division = solo_queue.get("division", "")
+    prev_tier = solo_queue.get("previousSeasonEndTier", "")
+    prev_div = solo_queue.get("previousSeasonEndDivision", "")
+    return {
+        "tier": solo_queue.get("tier", ""),
+        "division": "" if division == "NA" else division,
+        "lp": solo_queue.get("leaguePoints", 0),
+        "last_season": f"{prev_tier} {'' if prev_div == 'NA' else prev_div}".strip() if prev_tier else "",
+    }
 
 
 def read_current_account(lcu: LCU) -> Optional[Dict[str, Any]]:
@@ -46,28 +63,6 @@ def read_current_account(lcu: LCU) -> Optional[Dict[str, Any]]:
     if not ranked_stats:
         return None
 
-    # Extract RANKED_SOLO_5x5 queue data
-    solo_queue = None
-    for queue in ranked_stats.get("queues", []):
-        if queue.get("queueType") == "RANKED_SOLO_5x5":
-            solo_queue = queue
-            break
-
-    tier = ""
-    division = ""
-    lp = 0
-    last_season = ""
-
-    if solo_queue:
-        tier = solo_queue.get("tier", "")
-        division = solo_queue.get("division", "")
-        if division == "NA":
-            division = ""
-        lp = solo_queue.get("leaguePoints", 0)
-        prev_tier = solo_queue.get("previousSeasonEndTier", "")
-        prev_div = solo_queue.get("previousSeasonEndDivision", "")
-        last_season = f"{prev_tier} {prev_div}".strip() if prev_tier else ""
-
     # Build riot_id from gameName and tagLine
     game_name = summoner.get("gameName", "")
     tag_line = summoner.get("tagLine", "")
@@ -77,8 +72,30 @@ def read_current_account(lcu: LCU) -> Optional[Dict[str, Any]]:
         "username": username,
         "riot_id": riot_id,
         "level": summoner.get("summonerLevel", 0),
-        "tier": tier,
-        "division": division,
-        "lp": lp,
-        "last_season": last_season,
+        **_solo_rank(ranked_stats),
     }
+
+
+def read_other_account(lcu: LCU, riot_id: str) -> Optional[Dict[str, Any]]:
+    """Look up another player's solo queue rank through the signed-in client, as its profile search does.
+
+    Only players of the signed-in account's server have a rank there. Returns tier, division, lp,
+    last_season and level, or None if the player isn't found or the requests fail.
+    """
+    name, _, tag = riot_id.partition("#")
+    if not lcu.ok or not name or not tag:
+        return None
+    try:
+        found = lcu.get(f"/lol-summoner/v1/alias/lookup?gameName={quote(name)}&tagLine={quote(tag)}") or {}
+        if not found.get("puuid"):  # older clients: the lookup by full name
+            found = lcu.get("/lol-summoner/v1/summoners?name=" + quote(riot_id)) or {}
+        puuid = found.get("puuid")
+        if not puuid:
+            return None
+        ranked_stats = lcu.get(f"/lol-ranked/v1/ranked-stats/{quote(str(puuid))}")
+        summoner = lcu.get(f"/lol-summoner/v2/summoners/puuid/{quote(str(puuid))}") or {}
+    except Exception:
+        return None
+    if not ranked_stats:
+        return None
+    return {**_solo_rank(ranked_stats), "level": summoner.get("summonerLevel", 0)}

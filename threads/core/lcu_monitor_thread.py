@@ -48,6 +48,7 @@ class LCUMonitorThread(threading.Thread):
         self.language_retry_count = 0  # Track consecutive language detection failures
         self.max_language_retries = 5  # Force reconnect after this many failures
         self.last_account_check = 0.0  # Timestamp of last account rank check
+        self.last_others_check = 0.0  # Timestamp of the last rank lookup for the other saved accounts
 
     def run(self):
         """Main monitoring loop"""
@@ -239,10 +240,34 @@ class LCUMonitorThread(threading.Thread):
                     )
                     mgr.set_active_account(saved.id)
                     log.info(f"[LCU] Updated Riot ID and rank for {riot_id}")
+                    self._refresh_other_ranks(mgr, saved)
                 else:
                     log.debug("[LCU] Signed-in login is not a saved account")
         except Exception as e:
             log.debug(f"[LCU] Account rank check error: {e}")
+
+    def _refresh_other_ranks(self, mgr, signed_in) -> None:
+        """Every 30 minutes, look up the other saved accounts' ranks through the signed-in client.
+
+        Their cards used to wait for each account's own sign-in (Nov 13: "gold what? 2? 3?"). Only accounts
+        of the signed-in account's region are looked up, and a rank Rose knows is never replaced by
+        "unranked": that is what the client answers for a player of another server. Not during a game.
+        """
+        if time.time() - self.last_others_check < 1800.0 or getattr(self.state, "phase", None) == "InProgress":
+            return
+        self.last_others_check = time.time()
+        from main.account_rank import read_other_account
+        updated = 0
+        for account in mgr.get_all_accounts():
+            if account.id == signed_in.id or not account.riot_id or account.region != signed_in.region:
+                continue
+            rank = read_other_account(self.lcu, account.riot_id)
+            if not rank or (account.tier and not rank["tier"]):
+                continue
+            mgr.update_from_client(account.id, account.riot_id, tier=rank["tier"], division=rank["division"],
+                                   lp=rank["lp"], level=rank["level"] or account.level, last_season=rank["last_season"])
+            updated += 1
+        log.info(f"[LCU] Looked up the rank of {updated} other saved account(s)")
 
     def _check_initial_champion_state(self):
         """Check if we're already in ChampSelect with a locked champion (Issue #29)
