@@ -2762,6 +2762,22 @@ class ModCheckTests(LtfSessionTestCase):
         self.assertEqual(result, {"health": "repairable", "repaired": 28, "fixable": 0, "problems": []})
         self.assertEqual(self.repairs, ["Talon Mahoraga.fantome"])
 
+    def test_a_healthy_archive_with_a_small_fixable_problem_is_repaired(self):
+        """Nov 13, The Forgotten Jayce: healthy, with 1 info-level problem (a sound bank without an id).
+        The store showed Fix, and Fix repaired nothing because the mod was not 'repairable'"""
+        stored = self.root / "mods" / "skins" / "126000" / "The Forgotten Jayce.fantome"
+        stored.parent.mkdir(parents=True)
+        stored.write_bytes(b"PK")
+        bank = {"rule": "audio/bank-id", "title": "Unset soundbank id", "description": "The audio bank has no id",
+                "severity": "info", "count": 1, "fixable": 1}
+        self.verdict = {"health": "healthy", "fixable": 1, "counts": {"infos": 1}, "rules": [bank]}
+        self.after_repair = {"health": "healthy", "fixable": 0, "counts": {}, "rules": [], "repaired": 1}
+
+        result = self.overlay.check_mod(stored, "The Forgotten Jayce")
+
+        self.assertEqual(result, {"health": "healthy", "repaired": 1, "fixable": 0, "problems": []})
+        self.assertEqual(self.repairs, ["The Forgotten Jayce.fantome"])
+
     def test_a_check_without_repair_only_counts_what_could_be_repaired(self):
         """The Mod store's Installed list: says the mod needs a repair, and repairs nothing"""
         stored = self.root / "mods" / "skins" / "91000" / "Talon Mahoraga.fantome"

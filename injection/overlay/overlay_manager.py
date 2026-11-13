@@ -270,7 +270,8 @@ class OverlayManager:
         health = str(verdict.get("health") or "")
         log.info(f"[MODCHECK] LTK Manager's rules on {display_name}: {health or 'unknown'} ({_verdict_summary(verdict)})")
         repaired = 0
-        if health == "repairable" and repair:
+        # a "healthy" mod can still have a small fixable problem (a sound bank without an id): repair that too
+        if repair and (health == "repairable" or int(verdict.get("fixable") or 0) > 0):
             if staging is None:
                 after = mod_checker.repair_mod_file(folder, self.game_dir)
                 if after is not None and int(after.get("repaired") or 0) > 0:
