@@ -36,6 +36,7 @@ from ui.handlers.randomization_handler import cancel_random_mode_for_selection
 from .account_handlers import AccountHandlersMixin
 from .build_handlers import BuildHandlersMixin
 from .mod_store_handlers import ModStoreHandlersMixin
+from .reconnect_handlers import ReconnectHandlersMixin
 from utils.system.admin_utils import (
     is_admin,
     is_registered_for_autostart,
@@ -244,7 +245,7 @@ def _choose_mod_image_file() -> Optional[Path]:
                 pass
 
 
-class MessageHandler(AccountHandlersMixin, BuildHandlersMixin, ModStoreHandlersMixin):
+class MessageHandler(AccountHandlersMixin, BuildHandlersMixin, ModStoreHandlersMixin, ReconnectHandlersMixin):
     """Handles routing and processing of WebSocket messages"""
     
     def __init__(
@@ -467,6 +468,9 @@ class MessageHandler(AccountHandlersMixin, BuildHandlersMixin, ModStoreHandlersM
             pass
         # Champ select builds (the ROSE-Builds plugin): routed in build_handlers.py
         elif self._route_build_message(payload_type, payload):
+            pass
+        # The reconnect screen's drop-down (the ROSE-ReconnectMods plugin): routed in reconnect_handlers.py
+        elif self._route_reconnect_message(payload_type, payload):
             pass
         elif payload.get("skin"):
             # Handle skin detection message

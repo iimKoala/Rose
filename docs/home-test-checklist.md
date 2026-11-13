@@ -102,6 +102,24 @@ Restart Rose with League open and signed in.
   beside the region tag, the rank and level text is smaller than the name, and ranked accounts show the
   client's own rank emblem where the letter was (unranked accounts keep the letter).
 
+## 9. Reconnect screen: choose which mods to disable (new, Nov 13; never run on a real crash yet)
+Restart Rose so the client loads the new ROSE-ReconnectMods plugin. Use a **Practice Tool** game (nothing at
+stake) with a skin and at least one other mod (a map, a font...).
+1. In the game, close it the hard way: Task Manager > "League of Legends (TM) Client" > End task. The League
+   client shows its reconnect screen.
+2. Next to RECONNECT there is **Disable mods ▾** (Rose's old "Disable Rose mods" button is gone: it is the
+   last row of the drop-down). Click it: this game's mods are listed by name, each with a tick box.
+3. Tick one mod (the map, say) and press **Disable selected**. It says "Turning them off... wait before you
+   press Reconnect", then **"Done: press Reconnect"** (the overlay is built again: a few seconds to half a
+   minute). The mod now shows "(off)".
+4. Press RECONNECT. The game should load **without that mod and with the others**.
+5. Next game: every mod is on again (the choice lasts for one match).
+Also worth one try: with the game still running, the drop-down answers "The game is still running: close it
+first" and changes nothing; and "All Rose mods" does what the old button did.
+Rose's log has `[INJECT] Reconnect: leaving out <names>` and `[INJECT] Reconnect: the LTK patcher is ready
+without them`. If you press RECONNECT before "Done", Rose holds the game until the overlay is built and
+restarts it once, as at the start of a game.
+
 If anything goes wrong: tray > Open Logs folder. The account window's log is `account_window_*.log`;
 the store's is `mod_store_*.log` (never contains the signed download links). LTK Manager's crash reports are in
 `%APPDATA%\dev.leaguetoolkit.manager\incidents`.

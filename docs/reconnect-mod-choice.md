@@ -1,4 +1,4 @@
-# Choosing which mods to disable on reconnect (design, Nov 13; not built yet)
+# Choosing which mods to disable on reconnect (built Nov 13; not yet run on a real crash)
 
 What the user asked for (their words, Nov 13): "if the game crashes, the user can choose which mods to
 disable on reconnect, instead of disable rose, its a drop down of mods to disable on reconnect".
@@ -21,29 +21,48 @@ disable on reconnect, instead of disable rose, its a drop down of mods to disabl
   installs the mods into LTK Manager, starts LTK Manager's patcher and stays in the session until the game is
   over. The names are readable: the map's, font's, announcer's and other mods' names, `Skin Carrier (...)` for
   the Riot skin, `Loading screen name`, and a 32-character id for a custom skin.
-- After the install the extracted mods are wiped, so a second run has to go through the normal path again
-  (`trigger_injection`), not through a kept list of folders.
-- The session loop ends the session when the patcher stops, so the patcher can't simply be stopped and started
-  again from another thread.
+- After the install the extracted folders are wiped, but the mods stay in LTK Manager's library until the
+  session ends: turning one off there is enough, nothing has to be installed again.
+- The session loop ends the session when it sees a stopped patcher and no game, and the bridge to LTK Manager
+  is not shared between threads: the patcher is stopped and started again only by the session's own thread,
+  between two looks at its status.
 - A game that starts before the patcher is ready is held (suspended) by Rose until it is, so an early press on
   Reconnect is safe.
 
-## Design
+## Design (as built)
 
 1. **The list.** On the reconnect screen, in place of the one button: a drop-down "Disable mods" that lists
-   this game's mods by name, each with a tick box: the Riot skin, the custom skin, the map, the font, the
-   announcer, each other mod; and "All Rose mods" (what the button does today).
-2. **Apply.** "Disable selected" tells Rose which names to leave out. Rose remembers them for this match, ends
-   the running session (as the button does today) and runs the game's injection again through the normal path;
-   `mk_run_overlay` drops the left-out names before anything is installed. The drop-down shows "Applying..."
-   and then "Ready: press Reconnect".
-3. **Scope.** The left-out mods are forgotten when the match is over (next lobby or champ select). Nothing is
-   deleted or unselected; the drop-down points to Mod store > Installed for a mod that keeps crashing.
-4. **Reconnect** stays the user's press, as today.
+   this game's mods by the names LTK Manager shows, each with a tick box (what Rose imported for the game and
+   the saved mods it switched on; never the user's own LTK Manager mods), and "All Rose mods" (what the button
+   did: `stop-injection`, unchanged).
+2. **Apply.** "Disable selected" sends the ticked ids to Rose. The game session itself (its loop, its thread:
+   the bridge to LTK Manager is not shared between threads) stops the patcher, turns those mods off in LTK
+   Manager, starts the patcher and waits until it is ready: the same order `_install_mods` uses when the mods
+   change. Nothing is installed again and `trigger_injection` is not run again. The drop-down asks Rose every
+   second and shows "Turning them off...", then "Done: press Reconnect".
+3. **A running game is never touched.** With the game still running the request is refused ("close it
+   first"): starting the patcher would otherwise hold and restart that game.
+4. **An early Reconnect.** A game the client starts while the overlay is being built is held and restarted
+   once when the patcher scans, as at the start of a game (the session's restart count is set back for this).
+5. **Scope.** The choice lasts for this match: the session's end removes or switches off its mods as always,
+   and the next game installs them again. Nothing is deleted or unselected.
+6. **Reconnect** stays the user's press.
+
+## Where the code is
+
+- `injection/overlay/reconnect_choice.py`: `ReconnectChoiceMixin` (in `OverlayManager`): `reconnect_mods()`,
+  `leave_out_on_reconnect(ids)` for other threads; `_serve_reconnect_screen` runs in `_run_session`'s loop.
+- `injection/overlay/overlay_manager.py`: four small edits (the import, the class line, two in `_run_session`).
+- `pengu/communication/reconnect_handlers.py`: the `reconnect-mods` message (answer `reconnect-mods-response`:
+  `active`, `mods` [{id, name, off}] or null while they are read, `status` "", applying, ready, failed,
+  game-running, unknown). Wired into `message_handler.py` (import, class line, one route).
+- `Pengu Loader/plugins/ROSE-ReconnectMods`: the button and the drop-down. Its style hides upstream's
+  `.rose-stop-injection` button; upstream's code in ROSE-SettingsPanel is untouched.
+- Tests: `injection/tests/test_reconnect_choice.py` (a whole fake game session per test).
 
 ## Risks
 
-- This changes how Rose applies mods in the middle of a match, in upstream's most delicate code
-  (`overlay_manager.py`, `injection_trigger.py`: both too long for the local model, so those edits are by hand).
+- This changes what the session does in the middle of a match, next to upstream's most delicate code
+  (`overlay_manager.py` is too long for the local model, so its four edits are by hand).
 - It can only be proven by a real crash and reconnect; tests can cover the list, the leaving-out and the
   messages, not LTK Manager's behaviour on a second run in the same match.

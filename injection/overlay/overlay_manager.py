@@ -51,6 +51,7 @@ from .ltf_session import (
     archive_for_ltk,
 )
 from .ltk_data import LtkLogTail, entry_name
+from .reconnect_choice import ReconnectChoiceMixin
 from config import (
     GAME_EXECUTABLE_NAMES,
     PROCESS_MONITOR_SLEEP_S,
@@ -196,7 +197,7 @@ def _incident_mods(incident_id: str) -> str:
     return ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
 
 
-class OverlayManager:
+class OverlayManager(ReconnectChoiceMixin):
     """Manages the LTF session: install mods, run LTK Manager's patcher"""
 
     def __init__(self, tools_dir: Path, mods_dir: Path, game_dir: Optional[Path], process_manager=None):
@@ -1291,11 +1292,13 @@ class OverlayManager:
 
     def _run_session(self, session: dict, stop_callback: Optional[Callable] = None) -> int:
         """Serve the overlay until the game exits."""
+        self._running_session = session  # the reconnect screen's drop-down asks about it (reconnect_choice.py)
         try:
             ticks = 0
             while True:
                 if session["ltf"].ended:
                     break
+                self._serve_reconnect_screen(session)
                 if stop_callback and stop_callback():
                     game = self._running_game()
                     if game is not None:
@@ -1328,6 +1331,7 @@ class OverlayManager:
             if not session["error"]:
                 session["error"] = str(e)
         finally:
+            self._running_session = None
             stopped = self._stopped_by_rose()
             self._end_session(session)
 
