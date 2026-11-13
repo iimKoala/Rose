@@ -52,6 +52,7 @@ def save_game_build(lcu, build: dict, champion_id: int, player: str) -> bool:
         return False
     recipes = _recipes(items)
     order = build_order(build)
+    order += [item for item in build.get("otherItems") or [] if item not in order]  # then the player's other usual items
     icons = guide_dir() / "icons"
     icons.mkdir(parents=True, exist_ok=True)
     wanted = set(order) | {part for item in order for part in (recipes.get(item) or {}).get("from") or []}

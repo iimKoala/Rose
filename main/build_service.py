@@ -20,6 +20,9 @@ LCU_LANES = {"top": "top", "jungle": "jungle", "middle": "mid", "bottom": "bot",
 PLAYERS_SHOWN = 3
 AUTO, GENERAL = -1, 0  # "versus" values from the panel: guess the lane opponent / the usual build
 UNKNOWN_SHARES = dict.fromkeys(onetricks.LANES, 0.2)  # a champion whose page can't be read may be anywhere
+# The needs the panel and the item set offer, by the League client's item categories
+NEEDS = (("armor", {"Armor"}), ("magicResist", {"SpellBlock"}), ("damage", {"Damage", "SpellDamage"}))
+NEED_ITEMS = 4
 
 # Kept for the Rose session, so each page is read once. Only what Rose uses is kept, not the pages (0.5 MB each).
 _rankings = {}  # champion name -> (its major-region players in rank order, its lane shares)
@@ -75,10 +78,36 @@ def _opponents(enemy_ids: list, names: dict, lane: str) -> list:
     return onetricks.likely_opponents(shares, lane)
 
 
-def panel_state(lcu, names: dict, champion_id: int, lcu_lane: str = "", enemy_ids=(), player_index: int = 0,
-                versus: int = AUTO, do_import: bool = True) -> dict:
-    """Everything the panel shows for one choice of player and opponent, importing it when *do_import*.
+def _situational(players: list, champion_id: int, build: dict, categories: dict) -> dict:
+    """What the three players build beyond this build's own items, by what the item gives:
+    {"armor": [item ids], "magicResist": [...], "damage": [...]}, the most built first"""
+    def shares(player: dict) -> list:
+        try:
+            return (_build(player["puuid"], champion_id) or {}).get("itemShares") or []
+        except onetricks.OnetricksError:
+            return []
 
+    built = {}
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        for entries in pool.map(shares, players):
+            for item, share in entries:
+                built[item] = built.get(item, 0) + share
+    own = set(build.get("path") or []) | {build.get("boots")}
+    ranked = [item for item in sorted(built, key=lambda item: -built[item]) if item not in own]
+    found = {}
+    for need, gives in NEEDS:
+        # an item that gives armour or magic resist is listed there, not again under damage
+        found[need] = [item for item in ranked if gives & set(categories.get(item) or ())
+                       and (need != "damage" or not {"Armor", "SpellBlock"} & set(categories.get(item) or ()))][:NEED_ITEMS]
+    return found
+
+
+def panel_state(lcu, names: dict, champion_id: int, lcu_lane: str = "", enemy_ids=(), player_index: int = 0,
+                versus: int = AUTO, import_parts=(), categories=None) -> dict:
+    """Everything the panel shows for one choice of player and opponent, importing the *import_parts* asked for.
+
+    *categories* is {item id: what the item gives} for the shop's finished items; with it the build also
+    carries "situational": the top players' items for armour, magic resist and damage.
     *names* is {champion id: the site's spelling} (the League client's champion "alias"). *versus* is an enemy
     champion id, AUTO (the likeliest lane opponent, when the lane is known) or GENERAL (the usual build).
     Raises onetricks.OnetricksError with a message for the user when the site can't give a build.
@@ -105,8 +134,10 @@ def panel_state(lcu, names: dict, champion_id: int, lcu_lane: str = "", enemy_id
             note = f"No recent game against {names[versus]}: this is the usual build"
     if not build:
         raise onetricks.OnetricksError(f"{player['name']} has no recent games on this champion")
+    if categories:
+        build = dict(build, situational=_situational(players, champion_id, build, categories))
     return {
         "players": [{key: p[key] for key in ("name", "region", "tier", "lp", "games", "winrate", "lane")} for p in players],
         "playerIndex": index, "build": build, "opponents": opponents, "versus": versus, "note": note,
-        "imported": import_build(lcu, build, champion_id, player["name"], against) if do_import else None,
+        "imported": import_build(lcu, build, champion_id, player["name"], against, import_parts) if import_parts else None,
     }

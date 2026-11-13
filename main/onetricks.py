@@ -155,6 +155,7 @@ def player_build(player_page: dict, champion_id: int) -> Optional[dict]:
             "startItems": [int(item) for item in _most_used(stats.get("startingItems")) or []],
             "path": path, "boots": boots, "bootsAfter": timing.index(boots) if boots in timing else len(path),
             "otherItems": other,
+            "itemShares": [[int(item), float(share)] for item, share in stats.get("popularItems") or []],
             "skillOrder": " > ".join(SKILL_KEYS[slot] for slot in order if slot in (0, 1, 2)),
         }
     except (IndexError, KeyError, TypeError, ValueError) as e:

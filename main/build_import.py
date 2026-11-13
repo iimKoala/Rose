@@ -18,6 +18,7 @@ OWN_PREFIX = "Rose: "  # Rose's own rune page and item set start with this
 NAME_LIMIT = 32
 FLASH = 4
 STAT_SLOT = "kStatMod"
+PARTS = ("runes", "spells", "items")  # what can be imported; the panel has a button for each
 
 
 class BuildImportError(Exception):
@@ -132,8 +133,12 @@ def import_items(lcu, build: dict, champion_id: int, title: str) -> str:
     if not isinstance(current, dict) or not isinstance(current.get("itemSets"), list):
         # The whole list is sent back: without the user's own sets in hand, sending would delete them
         raise BuildImportError("The League client didn't give your item sets, so nothing was changed")
+    needs = build.get("situational") or {}  # what the top players build when they need it
     blocks = [_block("Start", build.get("startItems") or []), _block("Build in this order", build.get("path") or []),
-              _block("Boots", [build.get("boots")]), _block("Also built in these games", build.get("otherItems") or [])]
+              _block("Boots", [build.get("boots")]), _block("Also built in these games", build.get("otherItems") or []),
+              _block("If you need armour", needs.get("armor") or []),
+              _block("If you need magic resist", needs.get("magicResist") or []),
+              _block("More damage", needs.get("damage") or [])]
     item_set = {"title": title, "uid": str(uuid.uuid4()), "type": "custom", "map": "any", "mode": "any",
                 "associatedChampions": [champion_id], "associatedMaps": [11, 12], "sortrank": 0, "startedFrom": "blank",
                 "preferredItemSlots": [], "blocks": [block for block in blocks if block]}
@@ -143,15 +148,17 @@ def import_items(lcu, build: dict, champion_id: int, title: str) -> str:
     return "Item set added to the shop"
 
 
-def import_build(lcu, build: dict, champion_id: int, player: str, versus: str = "") -> dict:
-    """Import all three parts. One part failing never stops the others.
+def import_build(lcu, build: dict, champion_id: int, player: str, versus: str = "", parts=PARTS) -> dict:
+    """Import the *parts* asked for (the panel has a button for each). One part failing never stops the others.
 
-    Returns {"runes": ..., "spells": ..., "items": ...}, each {"ok": bool, "text": what happened}.
+    Returns {part: {"ok": bool, "text": what happened}} for each part asked for.
     """
     name = own_name(player, versus)
     result = {}
     for part, run in (("runes", lambda: import_runes(lcu, build, name)), ("spells", lambda: import_spells(lcu, build)),
                       ("items", lambda: import_items(lcu, build, champion_id, name))):
+        if part not in parts:
+            continue
         try:
             result[part] = {"ok": True, "text": run()}
         except BuildImportError as e:

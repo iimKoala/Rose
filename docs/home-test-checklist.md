@@ -67,9 +67,11 @@ Restart Rose (quit from the tray, then Start Rose.bat) so the League client load
 Lock a champion: the panel "Builds · onetricks.gg" shows the first of the top 3 players for your lane with
 their runes, spells, items and skill order. The arrows beside the name step through the 3 players; the arrows
 beside "Usual build" / "vs <champion>" step through the enemies that make sense in your lane.
-**Nothing is imported until you press "Import runes, spells and items".** After the press the panel lists what
-was done ("Runes imported", "Summoner spells set", "Item set added to the shop"); stepping to another player or
-opponent brings the button back, and nothing changes in the client until you press it again.
+**Nothing is imported until you press a button.** There are three (Nov 13): **Runes**, **Spells** and
+**Items**. Each imports only its part; the panel lists what was done and ticks that button. Stepping to another
+player or opponent clears the ticks, and nothing changes in the client until you press a button again.
+Under the build the panel also shows what the top 3 players build when they need it: rows **Armour**,
+**Magic res.** and **Damage**. Pressing Items puts them in the shop's item set as three blocks.
 Check: locking a champion and using the arrows must NOT change your rune page, spells or item sets.
 The panel can be **dragged by its title bar**; it stays inside the client window and opens in the same place
 next time.
@@ -80,7 +82,8 @@ game (a Practice Tool game is fine). A few seconds after the game starts, a smal
 bottom of the screen, right of the abilities bar: the next item of the build, an arrow, and its components.
 - A component your gold can buy now has a **gold border**; one you own has a green tick; the others are dim.
 - When your gold covers the whole item, the item itself gets the gold border.
-- After you buy the item the strip moves to the next one; after the last it disappears.
+- After you buy the item the strip moves to the next one. After the core build it goes on with that player's
+  other usual items (Nov 13); after the last it disappears.
 - The mouse goes through it to the game. **Hold Ctrl+Alt** (its border turns gold) and drag it where you want
   it, between the minimap and the abilities; it remembers the place.
 Tell me: whether it shows at all (it needs borderless or windowed mode, which you use), where it first

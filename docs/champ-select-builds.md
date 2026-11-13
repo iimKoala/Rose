@@ -77,6 +77,22 @@ Lookup tables on the same page: `runes`, `itemData`, `summonerSpells`, `champion
   `sortrank`, `startedFrom`, `preferredItemSlots`). PUT replaces the whole list: keep the user's own sets.
 - Spells: `PATCH /lol-champ-select/v1/session/my-selection` with `spell1Id`, `spell2Id`.
 
+## Changes after the user's games (Nov 13)
+
+The user: "auto import should have a button for each, rune, summoner spells, and build. the ingame build should
+include optional items ... include items like if you need armour, damage, magic resist, that the top players
+are taking".
+
+- **Three import buttons** (Runes, Spells, Items). Each imports only its part; what was imported stays listed,
+  and its button is ticked, until another build comes on screen. The `builds-get` message's `import` is now the
+  list of parts; nothing is imported without one.
+- **Situational items.** What the three players build beyond the build's own items (their item shares added
+  up, the most built first, four per need), grouped by what the League client's item data says the item gives:
+  armour (`Armor`), magic resist (`SpellBlock`), damage (`Damage`, `SpellDamage`; an item that gives armour or
+  magic resist is not repeated there). Shown as three rows on the panel and as three blocks in the shop's item
+  set ("If you need armour", "If you need magic resist", "More damage").
+- **The in-game strip** goes on, after the core build, with the chosen player's other usual items.
+
 ## Build steps (all written Nov 11; step 5 is the user's)
 
 1. Reader: `main/onetricks.py`.

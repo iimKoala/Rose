@@ -13,6 +13,8 @@
   const GENERAL = 0; // "versus": the player's usual build
   const LANE_NAMES = { top: "Top", jungle: "Jungle", mid: "Mid", bot: "Bot", supp: "Support" };
   const POSITION_KEY = "rose-builds-position";
+  const IMPORT_PARTS = [["runes", "Runes"], ["spells", "Spells"], ["items", "Items"]]; // one button each
+  const NEEDS = [["armor", "Armour"], ["magicResist", "Magic res."], ["damage", "Damage"]]; // situational items the top players build
 
   let bridge = null;
   let game = { championId: 0, lane: "", enemyIds: [] }; // what champ select shows now
@@ -21,6 +23,7 @@
   let busy = false;
   let again = false; // something changed while Rose was answering: ask once more
   let collapsed = false;
+  let imported = {}; // part -> what Rose answered when it imported that part of the build on screen
   let position = null; // where the user dragged the panel: { left, top } in pixels; null = the default place
   const icons = { perks: {}, items: {}, spells: {} }; // id -> { name, iconPath }, from the client's own game data
 
@@ -109,19 +112,23 @@
     }
   }
 
-  // Ask Rose for the build the arrows point at. Rose imports it only when the user pressed Import
-  // (the user, Nov 11: "it shouldn't just auto import. should be a clickable button").
-  async function refresh(doImport) {
+  // Ask Rose for the build the arrows point at. Rose imports only the parts whose button the user pressed
+  // (the user, Nov 11: "it shouldn't just auto import"; Nov 13: "a button for each, rune, summoner spells, and build").
+  async function refresh(parts) {
     if (busy) {
       again = true;
       return;
     }
     busy = true;
+    if (!parts) imported = {}; // another build is coming on screen: nothing of it is imported yet
     render();
     const asked = game.championId;
     try {
-      const answer = await askRose({ championId: game.championId, lane: game.lane, enemyIds: game.enemyIds, playerIndex: choice.playerIndex, versus: choice.versus, import: doImport === true });
-      if (asked === game.championId) state = answer;
+      const answer = await askRose({ championId: game.championId, lane: game.lane, enemyIds: game.enemyIds, playerIndex: choice.playerIndex, versus: choice.versus, import: parts || [] });
+      if (asked === game.championId) {
+        state = answer;
+        Object.assign(imported, answer.imported || {});
+      }
     } catch (e) {
       if (asked === game.championId) state = { success: false, error: e.message };
     }
@@ -283,15 +290,23 @@
     panel.appendChild(row("Build", build.path.concat(build.boots ? [build.boots] : []).map((id) => icon("items", id))));
     panel.appendChild(row("Skills", [el("span", "", build.skillOrder || "?")]));
 
-    if (state.note) panel.appendChild(el("div", "rose-builds-note", state.note));
-    if (busy) {
-      panel.appendChild(el("div", "rose-builds-note", "Updating..."));
-    } else if (!state.imported) {
-      const button = el("button", "rose-builds-import", "Import runes, spells and items");
-      button.addEventListener("click", () => refresh(true));
-      panel.appendChild(button);
+    for (const [need, label] of NEEDS) {
+      const items = (build.situational || {})[need] || [];
+      if (items.length) panel.appendChild(row(label, items.map((id) => icon("items", id))));
     }
-    for (const part of Object.values(state.imported || {})) {
+
+    if (state.note) panel.appendChild(el("div", "rose-builds-note", state.note));
+    if (busy) panel.appendChild(el("div", "rose-builds-note", "Updating..."));
+    const buttons = el("div", "rose-builds-row");
+    buttons.appendChild(el("span", "rose-builds-label", "Import"));
+    for (const [part, label] of IMPORT_PARTS) {
+      const button = el("button", "rose-builds-import", (imported[part] && imported[part].ok ? "✓ " : "") + label);
+      button.disabled = busy;
+      button.addEventListener("click", () => refresh([part]));
+      buttons.appendChild(button);
+    }
+    panel.appendChild(buttons);
+    for (const part of Object.values(imported)) {
       panel.appendChild(el("div", part.ok ? "rose-builds-done" : "rose-builds-error", part.text));
     }
   }
@@ -309,11 +324,12 @@
     #${PANEL_ID} .rose-builds-rank { color: #a09b8c; font-size: 11px; }
     #${PANEL_ID} .rose-builds-arrow { background: #1e2328; border: 1px solid #785a28; color: #c8aa6e; cursor: pointer; min-width: 26px; height: 24px; }
     #${PANEL_ID} .rose-builds-arrow:hover { border-color: #c8aa6e; color: #f0e6d2; }
-    #${PANEL_ID} .rose-builds-import { margin-top: 8px; width: 100%; height: 28px; background: #1e2328; border: 1px solid #c8aa6e;
+    #${PANEL_ID} .rose-builds-import { flex: 1; height: 26px; background: #1e2328; border: 1px solid #c8aa6e;
       color: #f0e6d2; cursor: pointer; text-transform: uppercase; letter-spacing: 0.05em; font: inherit; }
+    #${PANEL_ID} .rose-builds-import:disabled { opacity: 0.5; cursor: default; }
     #${PANEL_ID} .rose-builds-import:hover { background: #32281e; }
     #${PANEL_ID} .rose-builds-row { display: flex; align-items: center; gap: 4px; margin-top: 6px; }
-    #${PANEL_ID} .rose-builds-label { width: 48px; color: #a09b8c; }
+    #${PANEL_ID} .rose-builds-label { width: 62px; color: #a09b8c; }
     #${PANEL_ID} .rose-builds-icon { width: 26px; height: 26px; border: 1px solid #3c3c41; vertical-align: middle; }
     #${PANEL_ID} .rose-builds-missing { color: #a09b8c; }
     #${PANEL_ID} .rose-builds-note { margin-top: 6px; color: #a09b8c; }
