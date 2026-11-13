@@ -90,6 +90,18 @@ Tell me: whether it shows at all (it needs borderless or windowed mode, which yo
 appears, whether the lit components match what the shop lets you buy, and whether it ever takes a click or the
 keyboard from the game. Rose's log has a line `[GUIDE] Started the in-game build guide`.
 
+## 8. Accounts: divisions, card height and the client panel (Nov 13)
+Restart Rose with League open and signed in.
+- **Divisions.** Within about a minute Rose looks up the rank of your other saved accounts through the account
+  that is signed in (the client's own player lookup; nothing is signed in or out). Open the account window:
+  the accounts that showed only "GOLD" or "SILVER" should now show their division. Rose's log has a line
+  `[LCU] Looked up the rank of N other saved account(s)`. It repeats every 30 minutes, never during a game.
+  An account on another server than the signed-in one keeps what Rose had.
+- **Card height.** With few accounts the cards keep their natural height: no tall gap above LOG IN.
+- **Client panel** (the Account Switcher button in the League client): the Active badge sits under the name
+  beside the region tag, the rank and level text is smaller than the name, and ranked accounts show the
+  client's own rank emblem where the letter was (unranked accounts keep the letter).
+
 If anything goes wrong: tray > Open Logs folder. The account window's log is `account_window_*.log`;
 the store's is `mod_store_*.log` (never contains the signed download links). LTK Manager's crash reports are in
 `%APPDATA%\dev.leaguetoolkit.manager\incidents`.

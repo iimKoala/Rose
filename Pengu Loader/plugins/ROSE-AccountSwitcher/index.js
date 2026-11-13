@@ -302,9 +302,23 @@
         idx++;
 
         // Avatar
-        const avatar = document.createElement("div");
-        avatar.className = "account-avatar";
-        avatar.textContent = getInitial(acc.riotId);
+        let avatar;
+        if (acc.tier) {
+          avatar = document.createElement("img");
+          avatar.src = "/fe/lol-static-assets/images/ranked-emblem/emblem-" + acc.tier.toLowerCase() + ".png";
+          avatar.className = "account-emblem"; // 36px, with the letter avatar's spacing (css/styles.css)
+          avatar.onerror = function () {
+            this.remove();
+            const fallback = document.createElement("div");
+            fallback.className = "account-avatar";
+            fallback.textContent = getInitial(acc.riotId);
+            item.insertBefore(fallback, item.firstChild);
+          };
+        } else {
+          avatar = document.createElement("div");
+          avatar.className = "account-avatar";
+          avatar.textContent = getInitial(acc.riotId);
+        }
 
         // Info
         const info = document.createElement("div");
@@ -315,13 +329,27 @@
         name.textContent = acc.riotId || "New account";
         info.appendChild(name);
 
-        // Region
+        // Region and active badge row
+        const regionRow = document.createElement("div");
+        regionRow.style.display = "flex";
+        regionRow.style.alignItems = "center";
+        regionRow.style.gap = "8px";
+
         if (acc.region) {
           const region = document.createElement("span");
           region.className = "account-region";
           region.textContent = acc.region;
-          info.appendChild(region);
+          regionRow.appendChild(region);
         }
+
+        if (acc.isActive) {
+          const badge = document.createElement("span");
+          badge.className = "active-badge";
+          badge.textContent = "Active";
+          regionRow.appendChild(badge);
+        }
+
+        info.appendChild(regionRow);
 
         // Rank and LP
         const rankDiv = document.createElement("div");
@@ -354,14 +382,6 @@
         }
 
         info.appendChild(meta);
-
-        // Active badge
-        if (acc.isActive) {
-          const badge = document.createElement("span");
-          badge.className = "active-badge";
-          badge.textContent = "Active";
-          item.appendChild(badge);
-        }
 
         // Delete button
         const deleteBtn = document.createElement("button");
