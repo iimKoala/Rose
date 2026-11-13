@@ -120,6 +120,21 @@ Rose's log has `[INJECT] Reconnect: leaving out <names>` and `[INJECT] Reconnect
 without them`. If you press RECONNECT before "Done", Rose holds the game until the overlay is built and
 restarts it once, as at the start of a game.
 
+## 10. Gold board on the scoreboard (new, Nov 13; never run in a real game yet)
+Restart Rose. Start any game (Practice Tool is fine; a real Summoner's Rift game shows all five lanes).
+1. Hold **Tab**: over the scoreboard there are small rows like `2900 >   < 400`, one per lane from top to
+   support: each player's gold in items, your team's in green (ahead), red (behind) or gold (even), the
+   enemy's in grey. Release Tab: they are gone. They follow purchases within a second or two.
+2. **Place it once.** The first place is a guess (Rose cannot see your scoreboard). Hold **Ctrl as well as
+   Tab**: the rows turn into one block with gold edges. Drag it with the left mouse button to the middle of
+   the scoreboard; drag up or down with the **right** button until the rows sit on the scoreboard's rows;
+   if your team's numbers are on the wrong side, **double-click** it. Let go: it is saved.
+3. Clicks go through it to the game (except while Ctrl is held), and Alt+Tab does not show it.
+4. It needs no build: with nothing imported in champ select the build strip stays away and the board still
+   shows. Rose's log has `[GUIDE] Started the in-game build guide and gold board`.
+A screenshot of your scoreboard with the board placed would let the first place be right for everyone with
+your screen and HUD scale. Design: `docs/in-game-gold-board.md`.
+
 If anything goes wrong: tray > Open Logs folder. The account window's log is `account_window_*.log`;
 the store's is `mod_store_*.log` (never contains the signed download links). LTK Manager's crash reports are in
 `%APPDATA%\dev.leaguetoolkit.manager\incidents`.

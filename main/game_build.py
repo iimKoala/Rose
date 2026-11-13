@@ -89,16 +89,43 @@ def load_game_build() -> Optional[dict]:
     return {"championId": saved.get("championId"), "player": saved.get("player", ""), "order": order, "recipes": recipes} if order else None
 
 
-def start_overlay() -> bool:
-    """Start the strip for the game that is starting; it ends by itself when the game has gone.
-    False when there is no fresh build to follow or the strip already runs."""
+def save_item_prices(lcu) -> bool:
+    """Save what every item costs in the shop, for the gold board; False when the client gives no item data"""
+    items = lcu.get(ITEMS_PATH) if lcu is not None else None
+    if not isinstance(items, list) or not items:
+        return False
+    guide_dir().mkdir(parents=True, exist_ok=True)
+    prices = {str(item): recipe["priceTotal"] for item, recipe in _recipes(items).items()}
+    (guide_dir() / "item_prices.json").write_text(json.dumps(prices), encoding="utf-8")
+    return True
+
+
+def load_item_prices() -> dict:
+    """{item id: its price in the shop}, as last saved; {} when Rose never saved them"""
+    try:
+        saved = json.loads((guide_dir() / "item_prices.json").read_text(encoding="utf-8"))
+        return {int(item): int(price) for item, price in saved.items()}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return {}
+
+
+def start_overlay(lcu=None) -> bool:
+    """Start the strip's program (the build guide and the gold board) for the game that is starting; it ends
+    by itself when the game has gone. False when it already runs, or when there is neither a fresh build to
+    follow nor item prices for the gold board."""
     global _overlay
-    if (_overlay is not None and _overlay.poll() is None) or load_game_build() is None:
+    if _overlay is not None and _overlay.poll() is None:
+        return False
+    try:
+        save_item_prices(lcu)  # prices change with a patch: read from the client again for every game
+    except Exception as e:  # the gold board then uses the prices saved for the last game
+        log.info(f"[GUIDE] Could not save the item prices ({type(e).__name__})")
+    if load_game_build() is None and not load_item_prices():
         return False
     _overlay = subprocess.Popen(
         [sys.executable, "-c", OVERLAY_START],
         cwd=str(Path(__file__).resolve().parent.parent),
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
-    log.info("[GUIDE] Started the in-game build guide")
+    log.info("[GUIDE] Started the in-game build guide and gold board")
     return True

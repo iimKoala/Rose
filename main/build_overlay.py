@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """The in-game build guide's strip: the next item of the build and its components, over the game.
+The same program draws the gold board over the scoreboard while Tab is held (main/gold_board.py).
 
 A small program of its own, started by Rose when a game starts (main/game_build.py saved the build before).
 It asks the game's own local "Live Client Data" address once a second for the player's gold and items, and
@@ -22,7 +23,9 @@ import urllib3
 from PIL import Image, ImageEnhance, ImageTk
 
 from main.build_guide import COMPONENTS_SHOWN, next_step
-from main.game_build import guide_dir, load_game_build
+from main.game_build import guide_dir, load_game_build, load_item_prices
+from main.gold_board import GoldBoard
+from main.gold_compare import lane_gold
 
 GAME_API = "https://127.0.0.1:2999/liveclientdata/allgamedata"  # Riot's documented local address of a running game
 TARGET, PART, PAD = 44, 34, 6  # icon sizes and spacing, in pixels
@@ -45,10 +48,12 @@ def read_game(data: dict) -> Optional[tuple]:
 
 
 class Strip:
-    def __init__(self, build: dict, api: str, seconds: float = 0, place: Optional[tuple] = None):
-        self.build, self.api = build, api
+    def __init__(self, build: Optional[dict], api: str, seconds: float = 0, place: Optional[tuple] = None,
+                 prices: Optional[dict] = None, board_always: bool = False):
+        self.build, self.api, self.prices = build, api, prices or {}  # no build: only the gold board shows
         self.stop_at = time.monotonic() + seconds if seconds else 0
         self.step, self.shown, self.running, self.grab = None, "nothing yet", True, (0, 0)
+        self.gold = None  # the gold board's numbers
         self.root = tk.Tk()
         self.root.overrideredirect(True)
         self.root.attributes("-topmost", True)
@@ -66,6 +71,7 @@ class Strip:
         self.canvas.bind("<B1-Motion>", lambda e: self.root.geometry(f"+{e.x_root - self.grab[0]}+{e.y_root - self.grab[1]}"))
         self.canvas.bind("<ButtonRelease-1>", lambda e: self._save_place())
         self.images = {}
+        self.board = GoldBoard(self.root, board_always) if self.prices else None
         threading.Thread(target=self._watch_game, daemon=True).start()
         self.root.after(100, self._tick)
 
@@ -103,13 +109,16 @@ class Strip:
                     # shortcut: no certificate check, as for Rose's League client connection: the address is always
                     # 127.0.0.1 (see main), only gold and items are read, nothing is sent. Check Riot's root
                     # certificate (riotgames.pem) here if this ever reads anything that matters.
-                    game = read_game(requests.get(self.api, verify=False, timeout=2.0).json())
+                    data = requests.get(self.api, verify=False, timeout=2.0).json()
+                    game = read_game(data)
             except (requests.RequestException, ValueError):
-                game = None
+                data, game = {}, None
             now = time.monotonic()
             if game is not None:
                 last_answer = now
-                self.step = next_step(self.build["order"], game[1], game[0], self.build["recipes"]) or "done"
+                if self.build:
+                    self.step = next_step(self.build["order"], game[1], game[0], self.build["recipes"]) or "done"
+                self.gold = lane_gold(data, self.prices) if self.prices else None
             elif (last_answer is None and now - started > WAIT_FOR_GAME_S) or (last_answer is not None and now - last_answer > GAME_GONE_S):
                 self.running = False
             time.sleep(1.0)
@@ -158,19 +167,21 @@ class Strip:
                 self.root.attributes("-topmost", True)
             else:
                 self.root.withdraw()  # no answer from the game yet, or every item is bought
-        self.root.after(100, self._tick)
+        if self.board:
+            self.board.tick(self.gold)
+        self.root.after(50, self._tick)  # the gold board follows the Tab key: twice as often as the strip needed
 
 
 def main() -> int:
-    build = load_game_build()
-    if build is None:
-        return 0  # no build was on the panel: nothing to follow
-    args = dict(arg.split("=", 1) for arg in sys.argv[1:] if "=" in arg)  # for tests: api=..., seconds=..., place=x,y
+    build, prices = load_game_build(), load_item_prices()
+    if build is None and not prices:
+        return 0  # no build was on the panel and no prices for the gold board: nothing to show
+    args = dict(arg.split("=", 1) for arg in sys.argv[1:] if "=" in arg)  # for tests: api=..., seconds=..., place=x,y, board=always
     place = tuple(int(n) for n in args["place"].split(",")) if "place" in args else None
     api = args.get("api", GAME_API)
     if not api.startswith(("https://127.0.0.1:", "http://127.0.0.1:")):
         return 2  # only ever a game on this computer
-    strip = Strip(build, api, float(args.get("seconds", 0)), place)
+    strip = Strip(build, api, float(args.get("seconds", 0)), place, prices, args.get("board") == "always")
     strip.root.mainloop()
     return 0
 
