@@ -102,14 +102,18 @@ class Strip:
     def _watch_game(self) -> None:
         """Ask the game once a second. Ends the program when no game comes, or the game has gone."""
         started, last_answer = time.monotonic(), None
+        # One kept connection: a new one for every question cost this program and the game a handshake each
+        # second (27 ms a question against 5, measured in a game, Nov 13)
+        asking = requests.Session()
+        # shortcut: no certificate check, as for Rose's League client connection: the address is always
+        # 127.0.0.1 (see main), only gold and items are read, nothing is sent. Check Riot's root
+        # certificate (riotgames.pem) here if this ever reads anything that matters.
+        asking.verify = False
         while self.running:
             try:
                 with warnings.catch_warnings():
                     warnings.simplefilter("ignore", urllib3.exceptions.InsecureRequestWarning)
-                    # shortcut: no certificate check, as for Rose's League client connection: the address is always
-                    # 127.0.0.1 (see main), only gold and items are read, nothing is sent. Check Riot's root
-                    # certificate (riotgames.pem) here if this ever reads anything that matters.
-                    data = requests.get(self.api, verify=False, timeout=2.0).json()
+                    data = asking.get(self.api, timeout=2.0).json()
                     game = read_game(data)
             except (requests.RequestException, ValueError):
                 data, game = {}, None
