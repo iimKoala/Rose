@@ -93,6 +93,14 @@ class InstallTests(UpdateCase):
         self.assertIn("-m pip install", kinds[1])
         self.assertEqual(self.commands[2][0], "powershell", "the Desktop shortcut")
 
+    def test_a_trial_install_goes_into_the_folder_given_and_makes_no_shortcut(self):
+        with patch.object(rose_update, "fetch", Github()), patch.object(rose_update.subprocess, "run", self.run_command):
+            code = rose_update.main(["--install", "--no-shortcut", str(self.root)])
+
+        self.assertEqual(code, 0)
+        self.assertTrue((self.root / "main.py").exists())
+        self.assertFalse(any(command[0] == "powershell" for command in self.commands))
+
     def test_an_install_that_cannot_reach_github_fails_and_says_so(self):
         def offline(url, accept=""):
             raise OSError("no internet")

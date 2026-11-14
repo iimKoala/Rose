@@ -9,6 +9,7 @@ reaches that PC at its next start. Only Python's standard library is used: it ru
 are installed.
 
     python rose_update.py --install [folder]    first time: source, packages, tools, a Desktop shortcut
+                                                (--no-shortcut: without it, for a trial install)
     python rose_update.py                       before each start: the newest source, packages if they changed
 
 A developer's copy (a folder with .git) is never touched. An update that fails never keeps Rose from
@@ -170,9 +171,11 @@ def update(root: Path, installing: bool, fetch=fetch, run=subprocess.run) -> str
 
 def main(argv=None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
-    installing = bool(args) and args[0] == "--install"
+    installing = "--install" in args
+    shortcut = installing and "--no-shortcut" not in args  # --no-shortcut: a trial install beside a real one
+    folders = [arg for arg in args if not arg.startswith("--")]
     if installing:
-        root = Path(args[1]) if len(args) > 1 else Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "Programs" / "Rose"
+        root = Path(folders[0]) if folders else Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "Programs" / "Rose"
     else:
         root = Path(__file__).resolve().parent.parent
     root = root.resolve()
@@ -180,12 +183,12 @@ def main(argv=None) -> int:
         print("This is a developer's copy of Rose (it has a .git folder): it is not updated from here.")
         return 0
     try:
-        print(update(root, installing))
+        print(update(root, shortcut, fetch, subprocess.run))  # named here, so they are the ones in place when this runs
     except Exception as e:  # noqa: BLE001 - whatever went wrong, say it; an update must not stop Rose from starting
         print(f"Rose could not be {'installed' if installing else 'updated'}: {type(e).__name__}: {e}")
         return 1 if installing else 0
     if installing:
-        print(f"\nRose is installed in {root}.\nStart it with the Rose shortcut on your Desktop.")
+        print(f"\nRose is installed in {root}." + ("\nStart it with the Rose shortcut on your Desktop." if shortcut else ""))
     return 0
 
 

@@ -18,7 +18,8 @@ set PY="%PYEXE%"
 set "SCRIPT=%TEMP%\rose_update.py"
 powershell -NoProfile -Command "[Net.ServicePointManager]::SecurityProtocol = 'Tls12'; Invoke-WebRequest -UseBasicParsing -Uri 'https://raw.githubusercontent.com/iimKoala/Rose/release/scripts/rose_update.py' -OutFile $env:SCRIPT"
 if errorlevel 1 goto no_download
-%PY% "%SCRIPT%" --install
+rem Anything given to this file goes on to the installer: a folder to install into, --no-shortcut for a trial
+%PY% "%SCRIPT%" --install %*
 if errorlevel 1 goto failed
 echo.
 echo Also needed: League of Legends, and LTK Manager (the mod tool Rose drives; Rose says so when it is missing).
