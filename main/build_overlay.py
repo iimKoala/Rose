@@ -15,6 +15,7 @@ import sys
 import threading
 import time
 import tkinter as tk
+import traceback
 import warnings
 from typing import Optional
 
@@ -34,6 +35,23 @@ DARK, GOLD, DIM, GREEN = "#010a13", "#c8aa6e", "#3c3c41", "#3ddc97"
 WAIT_FOR_GAME_S, GAME_GONE_S = 900, 20
 GWL_EXSTYLE, WS_EX_LAYERED, WS_EX_TRANSPARENT, WS_EX_TOOLWINDOW, WS_EX_NOACTIVATE = -20, 0x80000, 0x20, 0x80, 0x08000000
 VK_CONTROL, VK_MENU = 0x11, 0x12
+
+
+_noted = ""  # the last error written down
+
+
+def note_error() -> None:
+    """Write the error being handled to state/build_guide/overlay_error.txt: this program has no log and no
+    console, so that file is the only place it can say what went wrong."""
+    global _noted
+    error = traceback.format_exc()
+    if error == _noted:
+        return  # the same error every second is written once
+    _noted = error
+    try:
+        (guide_dir() / "overlay_error.txt").write_text(time.strftime("%Y-%m-%d %H:%M:%S\n") + error, encoding="utf-8")
+    except OSError:
+        pass
 
 
 def read_game(data: dict) -> Optional[tuple]:
@@ -110,19 +128,26 @@ class Strip:
         # certificate (riotgames.pem) here if this ever reads anything that matters.
         asking.verify = False
         while self.running:
+            game = None
             try:
                 with warnings.catch_warnings():
                     warnings.simplefilter("ignore", urllib3.exceptions.InsecureRequestWarning)
                     data = asking.get(self.api, timeout=2.0).json()
-                    game = read_game(data)
+                game = read_game(data)
+                if game is not None:
+                    if self.build:
+                        self.step = next_step(self.build["order"], game[1], game[0], self.build["recipes"]) or "done"
+                    self.gold = lane_gold(data, self.prices) if self.prices else None
             except (requests.RequestException, ValueError):
-                data, game = {}, None
+                game = None  # no game yet, or no game any more
+            except Exception:
+                # An answer this program can't use must never end this loop: the program would not notice
+                # the game going, would never close, and would draw what it last knew over the next game
+                game = None
+                note_error()
             now = time.monotonic()
             if game is not None:
                 last_answer = now
-                if self.build:
-                    self.step = next_step(self.build["order"], game[1], game[0], self.build["recipes"]) or "done"
-                self.gold = lane_gold(data, self.prices) if self.prices else None
             elif (last_answer is None and now - started > WAIT_FOR_GAME_S) or (last_answer is not None and now - last_answer > GAME_GONE_S):
                 self.running = False
             time.sleep(1.0)
@@ -158,6 +183,14 @@ class Strip:
             self.running = False
             self.root.destroy()
             return
+        try:
+            self._frame()
+        except Exception:  # one bad frame must not stop the ticking: the program could then never close
+            note_error()
+        self.root.after(50, self._tick)  # the gold board follows the Tab key: twice as often as the strip needed
+
+    def _frame(self) -> None:
+        """What one tick draws: the strip when its step changed, and the gold board"""
         user32 = ctypes.windll.user32
         moving = bool(user32.GetAsyncKeyState(VK_CONTROL) & 0x8000 and user32.GetAsyncKeyState(VK_MENU) & 0x8000)
         self._let_mouse_through(not moving)
@@ -173,7 +206,6 @@ class Strip:
                 self.root.withdraw()  # no answer from the game yet, or every item is bought
         if self.board:
             self.board.tick(self.gold)
-        self.root.after(50, self._tick)  # the gold board follows the Tab key: twice as often as the strip needed
 
 
 def main() -> int:

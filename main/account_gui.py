@@ -52,6 +52,14 @@ def close_leftover_windows() -> int:
         ctypes.windll.user32.PostMessageW(handle, 0x0010, 0, 0)  # WM_CLOSE, as the window's own X does
     if handles:
         log.info(f"Closed {len(handles)} Rose window(s) left open by an earlier Rose")
+    try:  # and the in-game strip and gold board, which would go on drawing what they last knew
+        from main.game_build import end_running_overlays
+
+        ended = end_running_overlays()
+        if ended:
+            log.info(f"Ended {ended} in-game program(s) left running by an earlier Rose")
+    except Exception as e:
+        log.debug(f"Could not look for in-game programs left running: {e}")
     return len(handles)
 
 

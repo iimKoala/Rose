@@ -29,7 +29,6 @@ OVERLAY_START = (
     "import sys, types; package = types.ModuleType('main'); package.__path__ = ['main']; "
     "sys.modules['main'] = package; import runpy; runpy.run_module('main.build_overlay', run_name='__main__')"
 )
-_overlay = None  # the strip's program, one at a time
 
 
 def guide_dir() -> Path:
@@ -109,20 +108,41 @@ def load_item_prices() -> dict:
         return {}
 
 
+def end_running_overlays() -> int:
+    """End every strip program that still runs, whichever game or Rose started it; returns how many.
+
+    One that outlives its game draws a second strip and gold board, with what it last knew (Nov 13: the
+    board of a Practice Tool game drew its empty rows over the next game)."""
+    import psutil  # here, not at the top: the strip's program imports this file and has no use for psutil
+
+    ended = 0
+    for process in psutil.process_iter(["name"]):
+        try:
+            if (process.info["name"] or "").lower().startswith("python") and "main.build_overlay" in " ".join(process.cmdline()):
+                process.terminate()
+                ended += 1
+        except (psutil.Error, OSError):
+            pass  # gone already, or not a program Rose may look at
+    return ended
+
+
 def start_overlay(lcu=None) -> bool:
-    """Start the strip's program (the build guide and the gold board) for the game that is starting; it ends
-    by itself when the game has gone. False when it already runs, or when there is neither a fresh build to
-    follow nor item prices for the gold board."""
-    global _overlay
-    if _overlay is not None and _overlay.poll() is None:
-        return False
+    """Start the strip's program (the build guide and the gold board) for the game that is starting, in place
+    of any that still runs; it ends by itself when the game has gone. False when there is neither a fresh
+    build to follow nor item prices for the gold board."""
+    try:
+        ended = end_running_overlays()
+        if ended:
+            log.info(f"[GUIDE] Ended {ended} in-game program(s) that were still running")
+    except Exception as e:  # never a reason not to start this game's
+        log.info(f"[GUIDE] Could not look for in-game programs still running ({type(e).__name__})")
     try:
         save_item_prices(lcu)  # prices change with a patch: read from the client again for every game
     except Exception as e:  # the gold board then uses the prices saved for the last game
         log.info(f"[GUIDE] Could not save the item prices ({type(e).__name__})")
     if load_game_build() is None and not load_item_prices():
         return False
-    _overlay = subprocess.Popen(
+    subprocess.Popen(
         [sys.executable, "-c", OVERLAY_START],
         cwd=str(Path(__file__).resolve().parent.parent),
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
