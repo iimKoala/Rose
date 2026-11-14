@@ -15,6 +15,13 @@ Build (from Rose's folder):
 
 then copy `native/rose-mod-check/target/release/rose-mod-check.exe` to `injection/tools/rose-mod-check.exe`.
 
+The program is not kept in git. A build writes the paths of its sources into the program, and those start
+with the builder's user folder; for a copy that is given to others, build with
+
+    RUSTFLAGS="--remap-path-prefix=<your user folder>=C:\Users\builder"
+
+It is shipped in `rose-tools.zip` (see `docs/install-from-github.md`), with this folder as its source.
+
 Check:
 
     rose-mod-check "Talon Mahoraga.fantome" --league "C:/Riot Games/League of Legends"

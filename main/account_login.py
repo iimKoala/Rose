@@ -187,7 +187,7 @@ def _sign_out() -> None:
         ("/player-session-lifecycle/v1/session", 20.0),
         ("/rso-auth/v1/authorization", 5.0),  # forget the sign-in tokens
         ("/rso-auth/v1/session", 5.0),  # drop the login session (404 when there is none)
-        # League's own sign-in survives the three above, and a new League reuses it (Nov 9: Riot Client on yuumi, League on Ned)
+        # League's own sign-in survives the three above, and a new League reuses it (Nov 9: Riot Client on one account, League on another)
         (LEAGUE_SIGN_IN_PATH, 5.0),
     ):
         response = _rc_request("DELETE", path, timeout=timeout)
@@ -380,7 +380,7 @@ def _league_loaded(timeout: float = 45.0) -> bool:
     """True once League shows the Riot Client's player, or if League was closed meanwhile (nothing to fix).
 
     False if League keeps running without one ("unknown player" / "unexpected error"), or shows a different
-    player: an old League sign-in the Riot Client kept (Nov 9: Riot Client on yuumi, League on Ned).
+    player: an old League sign-in the Riot Client kept (Nov 9: Riot Client on one account, League on another).
     45 s: League shows the player within about 10 s; on Nov 9 a user gave up on "unknown player" after about 50 s.
     A League with no login session for 15 s is "unknown player" (Nov 9 League logs: a good one has it within 2 s): stop early.
     """
