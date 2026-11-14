@@ -170,6 +170,10 @@ Back and Installed.
    browser's own Downloads box no longer appears (its "Open file" started LTK Manager on the file while Rose
    was installing it: four LTK Manager windows, one hung, the next game unmodded), and no LTK Manager window
    opens during an install. If one still opens, tell me what you pressed just before.
+4. The call back (Nov 14): start a download, then click into the League client while the site's wait runs.
+   When the mod is downloaded and checked, Windows' notification sound plays and the store's taskbar button
+   flashes: it is asking where the mod goes. It does the same when the install is done. With the store in
+   front there is no sound and no flash, and the store never jumps in front of what you are doing.
 Not yet for Divine Skins: "Check for updates" (RuneForge only). Rose installs only what the site lets you
 download yourself.
 

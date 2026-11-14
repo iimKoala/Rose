@@ -2,11 +2,14 @@
 # -*- coding: utf-8 -*-
 """Mod store - opens RuneForge mod store in a WebView2 window."""
 
+import ctypes
 import json
+import os
 import re
 import threading
 import time
 import uuid
+import winsound
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -382,6 +385,36 @@ def _title_name(title: str, shop: str) -> str:
     if ending and SHOPS[shop][0].lower().replace(" ", "") in ending.group(0).lower().replace(" ", ""):
         title = title[:ending.start()]
     return re.sub(r"^download\s+", "", title.strip(), flags=re.IGNORECASE).strip()
+
+
+class _FlashInfo(ctypes.Structure):
+    """FLASHWINFO, for FlashWindowEx"""
+    _fields_ = [("cbSize", ctypes.c_uint), ("hwnd", ctypes.c_void_p), ("dwFlags", ctypes.c_uint),
+                ("uCount", ctypes.c_uint), ("dwTimeout", ctypes.c_uint)]
+
+
+FLASH_TRAY_UNTIL_FRONT = 2 | 12  # FLASHW_TRAY | FLASHW_TIMERNOFG: the taskbar button, until the window is in front
+
+
+def _alert(hwnd, user32=None, beep=None) -> bool:
+    """Call the user back to the store: flash its taskbar button until they come, with Windows' notification
+    sound. For a download they waited for in another window (the game's client): it needs an answer or is done.
+    Nothing while one of the store's own windows is in front (the status line says it), and the window is
+    never brought forward. True when it alerted."""
+    if not hwnd:
+        return False
+    if user32 is None:
+        user32 = ctypes.WinDLL("user32")  # Rose's own copy: the types set here change no one else's calls
+        user32.GetForegroundWindow.restype = ctypes.c_void_p
+        user32.GetWindowThreadProcessId.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulong)]
+    in_front = ctypes.c_ulong(0)
+    user32.GetWindowThreadProcessId(user32.GetForegroundWindow(), ctypes.byref(in_front))
+    if in_front.value == os.getpid():
+        return False
+    flash = _FlashInfo(ctypes.sizeof(_FlashInfo), hwnd, FLASH_TRAY_UNTIL_FRONT, 0, 0)
+    user32.FlashWindowEx(ctypes.byref(flash))
+    (beep or winsound.MessageBeep)()
+    return True
 
 
 def _parse_when(text: str) -> datetime:
@@ -1115,7 +1148,26 @@ class ModStore:
             self._form.BeginInvoke(self._Action(lambda: setattr(self._status_label, "Text", text)))
         self.window.set_title("Rose - Mod store" + (" - " + text if text else ""))
 
+    def alert(self):
+        """Call the user back to the store window (_alert), from its own thread as the status line is set"""
+        form = getattr(self, "_form", None)
+
+        def flash():
+            try:
+                _alert(int(form.Handle.ToInt64()))
+            except Exception as e:  # noqa: BLE001 - an alert must never end the store window
+                log.info(f"[ModStore] Could not flash the store's taskbar button: {e}")
+        if form is not None:
+            form.BeginInvoke(self._Action(flash))
+
     def start_install(self, info):
+        """Install a downloaded mod (_install), then call back a user who went to another window meanwhile"""
+        try:
+            self._install(info)
+        finally:
+            self.alert()
+
+    def _install(self, info):
         # 2) Guess mod info from page
         try:
             title = self.window.evaluate_js("document.title") or ""
@@ -1196,7 +1248,8 @@ class ModStore:
             if guess_champion == 0:
                 guess_champion = champions[0].get("id", 0)
 
-        # 4) Ask user
+        # 4) Ask user, called back first if they went to another window during the download or the check
+        self.alert()
         choice = self.ask_where({
             "name": name,
             "author": info.get("author", ""),
