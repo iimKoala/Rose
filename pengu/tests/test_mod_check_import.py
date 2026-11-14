@@ -248,6 +248,22 @@ class RoseCheckFirstTests(ModCheckCase):
 
         self.assertIs(kept[0]["health"], ltk)
 
+    def test_ltk_manager_is_not_opened_for_a_skin_roses_checker_checked(self):
+        verdict = {"health": "repairable", "repaired": 5500, "problems": []}
+
+        kept = self.handler(rose_verdict=verdict)._check_imported_mods(self.skin_imported, [], MagicMock(), skins=True)
+
+        self.assertIs(kept[0]["health"], verdict)
+        self.library.check_mod.assert_not_called()
+
+    def test_a_skin_is_still_checked_by_ltk_manager_when_roses_checker_did_not_run(self):
+        ltk = {"health": "healthy", "repaired": 0, "problems": []}
+        self.library.check_mod.return_value = ltk
+
+        kept = self.handler(rose_verdict=None)._check_imported_mods(self.skin_imported, [], MagicMock(), skins=True)
+
+        self.assertIs(kept[0]["health"], ltk)
+
     def test_a_skin_roses_checker_repaired_has_its_hashes_recorded_again(self):
         self.library.check_mod.return_value = None
         with patch.object(self.storage, "refresh_mod_hashes") as refresh:

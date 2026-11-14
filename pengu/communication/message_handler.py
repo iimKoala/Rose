@@ -2923,6 +2923,10 @@ class MessageHandler(AccountHandlersMixin, BuildHandlersMixin, ModStoreHandlersM
                     result = library.check_mod(mod_path, name, partial(self.mod_storage.attach_ltk_entry,
                                                                        item["relativePath"]),
                                                stop=self._ltk_wanted_by_game)
+                elif offline is not None:
+                    # a custom skin stays Rose's, and Rose's checker ran LTK Manager's own rules and repair on
+                    # it: LTK Manager is not started to say the same again
+                    result = offline
                 else:
                     with stored_skin_rewrite():
                         result = library.check_mod(mod_path, name, stop=self._ltk_wanted_by_game)

@@ -362,13 +362,26 @@ def _is_runeforge(url: str) -> bool:
 
 def _page_slug(shop: str, page_url: str) -> str:
     """The mod's own part of its page address: what tells one store mod from another (an update replaces the
-    copy with the same shop and slug). RuneForge: /mods/<slug>. Divine Skins: the last part of an address at
-    least three parts deep (/mods/lol/<slug>); a shorter one is a list of mods, not one mod, and gets none.
-    shortcut: Divine Skins' addresses are not known yet; settle this from Rose's log after a download there."""
+    copy with the same shop and slug). RuneForge: /mods/<slug>. Divine Skins: its download page is
+    /download/<creator>/<mod> (Rose's store log, Nov 14), so "<creator>/<mod>": two creators can give their
+    mods the same name. Any other Divine Skins address gets none, so it can never replace another mod."""
     parts = urlparse(page_url).path.strip("/").split("/")
     if shop == "runeforge":
         return parts[1] if len(parts) > 1 and parts[0] == "mods" else ""
-    return parts[-1] if len(parts) >= 3 else ""
+    return f"{parts[1]}/{parts[2]}" if len(parts) == 3 and parts[0] == "download" else ""
+
+
+def _title_name(title: str, shop: str) -> str:
+    """The mod's name from its page's title. RuneForge: the part before the first " - ". Divine Skins: without
+    the shop's own name after the last " - " or " | " and without the "Download " its download pages put in
+    front; a " - " inside the name stays ("Malenia - Talon")."""
+    title = (title or "").strip()
+    if shop != "divineskins":
+        return title.split(" - ")[0].strip()
+    ending = re.search(r"\s[-|]\s[^-|]*$", title)
+    if ending and SHOPS[shop][0].lower().replace(" ", "") in ending.group(0).lower().replace(" ", ""):
+        title = title[:ending.start()]
+    return re.sub(r"^download\s+", "", title.strip(), flags=re.IGNORECASE).strip()
 
 
 def _parse_when(text: str) -> datetime:
@@ -1033,6 +1046,7 @@ class ModStore:
         self.core.LaunchingExternalUriScheme += self._on_launching_external_uri_scheme
         self.core.NavigationStarting += self._on_navigation_starting
         self.core.DownloadStarting += self._on_download_starting
+        self.core.SourceChanged += self._on_source_changed
         self.core.NewWindowRequested += self._on_new_window_requested
 
     def _on_launching_external_uri_scheme(self, sender, args):
@@ -1060,6 +1074,13 @@ class ModStore:
                 threading.Thread(target=self.show_installed, daemon=True).start()
         else:
             log.info(f"[ModStore] NavigationStarting on {_redact(self.core.Source)}: Uri={_redact(args.Uri)}")
+
+    def _on_source_changed(self, sender, args):
+        """Remember the last shop page that is not a download page: Divine Skins downloads start on a page of
+        their own (/download/<creator>/<mod>), and "Open page" should open the mod's page, not download it again"""
+        source = self.core.Source
+        if _shop_of(source) and not urlparse(source).path.startswith("/download/"):
+            self._last_page = source
 
     def _handle_install_link(self, uri, origin):
         if not (uri.startswith("ltk://install") and _is_runeforge(origin)):
@@ -1105,8 +1126,8 @@ class ModStore:
             title = ""
 
         # shortcut: a name made from the page address loses the store's capitals and punctuation; read the name from the page another way once the log shows why the title fails
-        # the page's title up to its first " - " or " | " (the shops put their own name after one)
-        name = info.get("name") or re.split(r" [-|] ", title)[0].strip() or info.get("slug", "").replace("-", " ").title()
+        shop = info.get("source") or "runeforge"
+        name = info.get("name") or _title_name(title, shop) or info.get("slug", "").rsplit("/", 1)[-1].replace("-", " ").title()
 
         try:
             page_text = self.window.evaluate_js("document.body.innerText.slice(0, 4000)") or ""
@@ -1219,7 +1240,7 @@ class ModStore:
                     "skinIds": choice.get("skinIds") or [],
                     "category": choice.get("category"),
                     "origin": {
-                        "source": info.get("source") or "runeforge",
+                        "source": shop,
                         "slug": info.get("slug", ""),
                         "pageUrl": info.get("pageUrl", ""),
                         "releaseId": release_id,
@@ -1256,6 +1277,12 @@ class ModStore:
             # pywebview's own handler ran first and cancelled every download (its ALLOW_DOWNLOADS is off;
             # turning it on would show a Save As box). Rose takes this one, so undo that cancel.
             args.Cancel = False
+            try:
+                # and keep the browser's own Downloads box closed: its "Open file" starts LTK Manager on the
+                # file while Rose installs it (Nov 14: four LTK Manager windows, one hung, a game left unmodded)
+                args.Handled = True
+            except Exception as e:  # noqa: BLE001 - the download still installs
+                log.info(f"[ModStore] Could not hide the browser's Downloads box: {e}")
             log.info(f"[ModStore] DownloadStarting on {_redact(self.core.Source)}: {Path(args.ResultFilePath).name}")
         else:
             log.info(f"[ModStore] DownloadStarting on {_redact(self.core.Source)}: {Path(args.ResultFilePath).name} (suffix {suffix})")
@@ -1263,6 +1290,9 @@ class ModStore:
 
         page_url = self.core.Source
         slug = _page_slug(shop, page_url)
+        came_from = getattr(self, "_last_page", "")
+        if urlparse(page_url).path.startswith("/download/") and _shop_of(came_from) == shop and slug.rsplit("/", 1)[-1] in came_from:
+            page_url = came_from  # the mod's own page, which the user pressed Download on
 
         def _on_state_changed(sender_state, args_state):
             op = sender_state

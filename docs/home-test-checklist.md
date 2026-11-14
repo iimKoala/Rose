@@ -166,8 +166,10 @@ Back and Installed.
 2. Open a League mod's page and press the site's own download. If the site hands over a mod file (.fantome,
    .zip, .modpkg), Rose checks it, asks where it goes, and installs it: it then shows in the same Installed
    list, with Open page, Rename, Delete and Fix.
-3. If nothing happens, that is expected for now: the site's download may work another way. Tell me you
-   tried, and the rest is done from Rose's store log (`mod_store_*.log`), which shows what the site did.
+3. Second step (Nov 14, after three real downloads): the mod is named without "Download " in front, the
+   browser's own Downloads box no longer appears (its "Open file" started LTK Manager on the file while Rose
+   was installing it: four LTK Manager windows, one hung, the next game unmodded), and no LTK Manager window
+   opens during an install. If one still opens, tell me what you pressed just before.
 Not yet for Divine Skins: "Check for updates" (RuneForge only). Rose installs only what the site lets you
 download yourself.
 
