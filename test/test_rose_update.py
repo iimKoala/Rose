@@ -156,6 +156,15 @@ class UpdateTests(UpdateCase):
         self.assertEqual([call.args[0].name for call in written.call_args_list], ["main.py"])
         self.assertEqual(bat.stat().st_mtime_ns, before)
 
+    def test_a_batch_file_gets_windows_line_ends_whatever_git_stored(self):
+        unix, windows = bytes([10]), bytes([13, 10])
+        self.update(Github(V2, source(**{"Start Rose.bat": b"@echo off" + unix + b"goto end" + unix + b":end" + unix})))
+
+        self.assertEqual((self.root / "Start Rose.bat").read_bytes(), b"@echo off" + windows + b"goto end" + windows + b":end" + windows)
+        with patch.object(Path, "write_bytes", autospec=True, side_effect=Path.write_bytes) as written:
+            self.update(Github("3" * 40, source(**{"Start Rose.bat": b"@echo off" + windows + b"goto end" + unix + b":end" + unix})))
+        self.assertEqual(written.call_args_list, [], "the same lines again: the running file is left alone")
+
     def test_packages_are_installed_again_only_when_the_list_changed(self):
         self.update(Github(V2, source(**{"requirements-run.txt": b"requests==2.32.0\n"})))
 

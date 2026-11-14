@@ -75,6 +75,9 @@ def unpack(archive: bytes, root: Path, strip_top: bool, kept=()) -> list:
             if relative in kept and target.exists():
                 continue
             content = packed.read(name)
+            if relative.lower().endswith((".bat", ".cmd")):
+                # git keeps these with Unix line ends; cmd.exe can lose its place in such a file (goto, labels)
+                content = content.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
             if target.exists() and target.read_bytes() == content:
                 continue  # also keeps the running Start Rose.bat untouched when it did not change
             target.parent.mkdir(parents=True, exist_ok=True)
