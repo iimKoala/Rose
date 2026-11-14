@@ -17,6 +17,7 @@ SITE = "https://www.onetricks.gg"
 MAJOR_REGIONS = ("KR", "EUW1", "NA1")  # the ranking page's own default tab ("Major")
 LANES = ("top", "jungle", "mid", "bot", "supp")
 MIN_LANE_SHARE = 0.05  # a champion played in a lane in under 5% of its mains' games is no lane opponent there
+MIN_BUILD_SHARE = 0.1  # a setup the player started under a tenth of their games with says little
 SKILL_KEYS = "QWE"
 _NEXT_DATA = re.compile(r'<script id="__NEXT_DATA__" type="application/json">(.*?)</script>', re.S)
 _HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Rose"}
@@ -127,14 +128,22 @@ def _most_used(entries):
     return max(entries, key=lambda entry: entry[1])[0] if entries else None
 
 
-def player_build(player_page: dict, champion_id: int) -> Optional[dict]:
+def _early_skills(paths) -> str:
+    """The keys of the most used first three skill points, as "W Q E" ("" when the page gives none)"""
+    levels = _most_used(paths) or []
+    slots = [str(level[0].get("skillSlot")) for level in levels if level and isinstance(level[0], dict)]
+    return " ".join("QWER"[int(slot) - 1] for slot in slots if slot in ("1", "2", "3", "4"))
+
+
+def player_build(player_page: dict, champion_id: int, first_item: str = "all") -> Optional[dict]:
     """A player's most used setup on a champion, from their page (also one filtered with ?matchup=<name>).
+    With *first_item* (an item id): their setup in the games they started with that item.
 
     None when the page has no game on that champion (or none in that matchup). Rune ids come as the site
     gives them: "perks" are the six runes without an order, "shards" the three stat shards top to bottom.
     """
     games = (player_page.get("games") or {}).get(str(champion_id)) or {}
-    stats = ((games.get("firstItemStats") or {}).get("all") or {}).get("all") or {}
+    stats = ((games.get("firstItemStats") or {}).get("all") or {}).get(str(first_item)) or {}
     try:
         keystone = _most_used(stats.get("popKeystone"))
         rune_sets = (stats.get("popRunes") or {}).get(str(keystone)) or []
@@ -157,6 +166,30 @@ def player_build(player_page: dict, champion_id: int) -> Optional[dict]:
             "otherItems": other,
             "itemShares": [[int(item), float(share)] for item, share in stats.get("popularItems") or []],
             "skillOrder": " > ".join(SKILL_KEYS[slot] for slot in order if slot in (0, 1, 2)),
+            "earlySkills": _early_skills(stats.get("earlySkillPaths")),
         }
     except (IndexError, KeyError, TypeError, ValueError) as e:
         raise OnetricksError("onetricks.gg's page has changed: a build couldn't be read") from e
+
+
+def player_builds(player_page: dict, champion_id: int) -> list:
+    """A player's other setups on a champion, as the site splits them: by the first item built, the most
+    played first. Each is a build as player_build gives it, with "firstItem" and "share" (the part of the
+    player's games that started with that item). A setup of under MIN_BUILD_SHARE of the games is left out,
+    and so is one that can't be read: the usual build still shows. Never raises."""
+    try:
+        by_item = player_page["games"][str(champion_id)]["firstItemStats"]["all"]
+        # the other keys are "all", "top" (which first item is built most) and pairs of items
+        splits = [(item, stats) for item, stats in by_item.items() if str(item).isdigit() and isinstance(stats, dict)]
+    except (AttributeError, KeyError, TypeError):
+        return []
+    builds = []
+    for item, stats in splits:
+        try:
+            share = sum(float(part) for _keystone, part in stats.get("popKeystone") or [])
+            build = player_build(player_page, champion_id, item) if share >= MIN_BUILD_SHARE else None
+        except (OnetricksError, TypeError, ValueError):
+            continue
+        if build:
+            builds.append(dict(build, firstItem=int(item), share=share))
+    return sorted(builds, key=lambda build: -build["share"])

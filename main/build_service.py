@@ -27,6 +27,7 @@ NEED_ITEMS = 4
 # Kept for the Rose session, so each page is read once. Only what Rose uses is kept, not the pages (0.5 MB each).
 _rankings = {}  # champion name -> (its major-region players in rank order, its lane shares)
 _builds = {}  # (puuid, champion id, matchup name) -> build or None
+_other_builds = {}  # (puuid, champion id) -> the player's other builds by first item, read with the usual build
 _lock = threading.Lock()
 
 
@@ -50,7 +51,18 @@ def _build(puuid: str, champion_id: int, matchup: str = ""):
     found = onetricks.player_build(page, champion_id)
     with _lock:
         _builds[key] = found
+        if not matchup:
+            _other_builds[(puuid, champion_id)] = onetricks.player_builds(page, champion_id)
     return found
+
+
+def _others(puuid: str, champion_id: int) -> list:
+    """The player's other builds, by the first item built (from the usual build's page, read once). A
+    player with a single one has no choice to offer (it is the usual build again): none."""
+    _build(puuid, champion_id)
+    with _lock:
+        builds = _other_builds.get((puuid, champion_id)) or []
+    return builds if len(builds) > 1 else []
 
 
 def _players(champion: str, lane: str) -> list:
@@ -103,13 +115,15 @@ def _situational(players: list, champion_id: int, build: dict, categories: dict)
 
 
 def panel_state(lcu, names: dict, champion_id: int, lcu_lane: str = "", enemy_ids=(), player_index: int = 0,
-                versus: int = AUTO, import_parts=(), categories=None) -> dict:
+                versus: int = AUTO, import_parts=(), categories=None, build_index: int = 0) -> dict:
     """Everything the panel shows for one choice of player and opponent, importing the *import_parts* asked for.
 
     *categories* is {item id: what the item gives} for the shop's finished items; with it the build also
     carries "situational": the top players' items for armour, magic resist and damage.
     *names* is {champion id: the site's spelling} (the League client's champion "alias"). *versus* is an enemy
     champion id, AUTO (the likeliest lane opponent, when the lane is known) or GENERAL (the usual build).
+    *build_index* is 0 for that build, or the number of one of the player's other builds ("builds" in the
+    answer, by the first item built): the user's own pick, which stands in for the usual or matchup build.
     Raises onetricks.OnetricksError with a message for the user when the site can't give a build.
     """
     champion = names.get(champion_id, "")
@@ -134,11 +148,18 @@ def panel_state(lcu, names: dict, champion_id: int, lcu_lane: str = "", enemy_id
             note = f"No recent game against {names[versus]}: this is the usual build"
     if not build:
         raise onetricks.OnetricksError(f"{player['name']} has no recent games on this champion")
+    others = _others(player["puuid"], champion_id)
+    picked = build_index if 0 < build_index <= len(others) else 0
+    if picked:  # the user's own pick with the Build arrows stands in for the usual or matchup build
+        build = others[picked - 1]
+        note = f"Your pick: this build is used instead of the one against {against}" if against else ""
+        against = ""
     build = dict(build, perks=page_order(lcu, build))  # the keystone first; a copy, the kept build stays as read
     if categories:
         build = dict(build, situational=_situational(players, champion_id, build, categories))
     return {
         "players": [{key: p[key] for key in ("name", "region", "tier", "lp", "games", "winrate", "lane")} for p in players],
         "playerIndex": index, "build": build, "opponents": opponents, "versus": versus, "note": note,
+        "builds": [{"firstItem": other["firstItem"], "share": other["share"]} for other in others], "buildIndex": picked,
         "imported": import_build(lcu, build, champion_id, player["name"], against, import_parts) if import_parts else None,
     }

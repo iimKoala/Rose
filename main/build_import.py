@@ -144,7 +144,11 @@ def import_items(lcu, build: dict, champion_id: int, title: str) -> str:
         # The whole list is sent back: without the user's own sets in hand, sending would delete them
         raise BuildImportError("The League client didn't give your item sets, so nothing was changed")
     needs = build.get("situational") or {}  # what the top players build when they need it
-    blocks = [_block("Start", build.get("startItems") or []), _block("Build in this order", build.get("path") or []),
+    # the skill order rides on the first two titles, where the shop shows it (the user, Nov 14: "comments
+    # about skill order in shop. eg. level 1 - 3 qwe. max skill order wqe")
+    early, order = build.get("earlySkills"), build.get("skillOrder")
+    blocks = [_block("Start" + (f" (levels 1-3: {early})" if early else ""), build.get("startItems") or []),
+              _block("Build in this order" + (f" (max {order})" if order else ""), build.get("path") or []),
               _block("Boots", [build.get("boots")]), _block("Also built in these games", build.get("otherItems") or []),
               _block("If you need armour", needs.get("armor") or []),
               _block("If you need magic resist", needs.get("magicResist") or []),

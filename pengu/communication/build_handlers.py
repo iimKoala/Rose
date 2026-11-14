@@ -23,8 +23,9 @@ class BuildHandlersMixin:
 
     def _handle_builds_get(self, payload: dict) -> None:
         """The panel's state for what it sees in champ select: championId, lane, enemyIds, playerIndex,
-        versus (an enemy champion id, -1 to guess the lane opponent, 0 for the usual build), import (the list
-        of parts to import: "runes", "spells", "items"; the panel has a button for each)."""
+        versus (an enemy champion id, -1 to guess the lane opponent, 0 for the usual build), buildIndex (0, or
+        the number of one of the player's other builds, which then stands in for the matchup's), import (the
+        list of parts to import: "runes", "spells", "items"; the panel has a button for each)."""
         from main.build_import import PARTS
         from main.build_service import AUTO, panel_state
         from main.onetricks import OnetricksError
@@ -44,6 +45,7 @@ class BuildHandlersMixin:
                 [int(enemy) for enemy in payload.get("enemyIds") or []], int(payload.get("playerIndex") or 0),
                 int(payload.get("versus", AUTO)),
                 tuple(part for part in wanted if part in PARTS) if isinstance(wanted, list) else (), categories,
+                build_index=int(payload.get("buildIndex") or 0),
             )
             response.update(state, success=True)
             try:  # the in-game guide follows the build that is on the panel when the game starts

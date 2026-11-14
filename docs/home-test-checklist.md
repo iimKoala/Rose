@@ -181,6 +181,18 @@ Back and Installed.
 Not yet for Divine Skins: "Check for updates" (RuneForge only). Rose installs only what the site lets you
 download yourself.
 
+## 14. Builds panel: other builds, role buttons, skill notes (new, Nov 14; never seen in the client yet)
+Restart Rose, then lock a champion in champ select.
+1. **Runes row**: the keystone is the first icon.
+2. **Role**: five buttons at the top, yours marked. Press another (as after a swap): the three players change
+   to that lane's. Press your own again to go back.
+3. **Build arrows** (third pair, only for a player with two or more builds): "Automatic build" first, then
+   "Build 1 of N" with its first item and share of games. Runes, spells and items change with it. Press an
+   Import button: that build is imported, not the matchup's. Stepping the player or opponent arrows goes
+   back to automatic.
+4. Import **Items**, then open the shop in game: the set's first two titles carry the skill order, like
+   "Start (levels 1-3: W Q E)" and "Build in this order (max W > Q > E)".
+
 If anything goes wrong: tray > Open Logs folder. The account window's log is `account_window_*.log`;
 the store's is `mod_store_*.log` (never contains the signed download links). LTK Manager's crash reports are in
 `%APPDATA%\dev.leaguetoolkit.manager\incidents`.

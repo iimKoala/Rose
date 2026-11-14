@@ -15,10 +15,12 @@
   const POSITION_KEY = "rose-builds-position";
   const IMPORT_PARTS = [["runes", "Runes"], ["spells", "Spells"], ["items", "Items"]]; // one button each
   const NEEDS = [["armor", "Armour"], ["magicResist", "Magic res."], ["damage", "Damage"]]; // situational items the top players build
+  const ROLES = [["top", "Top"], ["jungle", "Jungle"], ["middle", "Mid"], ["bottom", "Bot"], ["utility", "Support"]]; // as champ select names them
 
   let bridge = null;
   let game = { championId: 0, lane: "", enemyIds: [] }; // what champ select shows now
-  let choice = { playerIndex: 0, versus: AUTO }; // where the two sets of arrows are
+  // where the three sets of arrows are (buildIndex 0: Rose picks the build), and the role the user picked ("": champ select's own)
+  let choice = { playerIndex: 0, versus: AUTO, buildIndex: 0, lane: "" };
   let state = null; // Rose's last answer
   let busy = false;
   let again = false; // something changed while Rose was answering: ask once more
@@ -102,10 +104,11 @@
       game = seen;
       if (!seen.championId) {
         state = null;
+        choice.lane = ""; // the next champ select starts on its own role again
         render();
         return;
       }
-      if (newChampion) choice = { playerIndex: 0, versus: AUTO };
+      if (newChampion) choice = { playerIndex: 0, versus: AUTO, buildIndex: 0, lane: choice.lane };
       if (changed) refresh();
     } catch (e) {
       log(`Champ select read failed: ${e.message}`);
@@ -124,7 +127,7 @@
     render();
     const asked = game.championId;
     try {
-      const answer = await askRose({ championId: game.championId, lane: game.lane, enemyIds: game.enemyIds, playerIndex: choice.playerIndex, versus: choice.versus, import: parts || [] });
+      const answer = await askRose({ championId: game.championId, lane: choice.lane || game.lane, enemyIds: game.enemyIds, playerIndex: choice.playerIndex, versus: choice.versus, buildIndex: choice.buildIndex, import: parts || [] });
       if (asked === game.championId) {
         state = answer;
         Object.assign(imported, answer.imported || {});
@@ -144,6 +147,7 @@
     if (!state || !state.success) return;
     const count = state.players.length;
     choice.playerIndex = (state.playerIndex + step + count) % count;
+    choice.buildIndex = 0; // another player has other builds
     refresh();
   }
 
@@ -153,6 +157,22 @@
     const options = [GENERAL].concat(state.opponents);
     const at = Math.max(0, options.indexOf(state.versus));
     choice.versus = options[(at + step + options.length) % options.length];
+    choice.buildIndex = 0; // picking an opponent asks for the build against it again
+    refresh();
+  }
+
+  // The build arrows go through "automatic" (the usual build, or the one against the opponent) and the player's
+  // other builds, which the site tells apart by the first item built. A build picked here stands in for the matchup's.
+  function stepBuild(step) {
+    if (!state || !state.success) return;
+    const count = (state.builds || []).length + 1;
+    choice.buildIndex = ((state.buildIndex || 0) + step + count) % count;
+    refresh();
+  }
+
+  // The role buttons: champ select's own role, unless the user picks another (a swap, or a pick for another lane)
+  function pickRole(lane) {
+    choice = { playerIndex: 0, versus: AUTO, buildIndex: 0, lane: lane === game.lane ? "" : lane };
     refresh();
   }
 
@@ -252,6 +272,15 @@
     panel.appendChild(head);
     if (collapsed) return;
 
+    const roles = el("div", "rose-builds-row");
+    roles.appendChild(el("span", "rose-builds-label", "Role"));
+    for (const [lane, label] of ROLES) {
+      const button = el("button", "rose-builds-role" + (lane === (choice.lane || game.lane) ? " rose-builds-role-on" : ""), label);
+      button.addEventListener("click", () => pickRole(lane));
+      roles.appendChild(button);
+    }
+    panel.appendChild(roles);
+
     if (!state) {
       panel.appendChild(el("div", "rose-builds-note", "Reading the top players' builds..."));
       return;
@@ -282,6 +311,24 @@
     versus.appendChild(against);
     versus.appendChild(arrow("▶", () => stepVersus(1)));
     panel.appendChild(versus);
+
+    const others = state.builds || [];
+    if (others.length) {
+      const builds = el("div", "rose-builds-who");
+      builds.appendChild(arrow("◀", () => stepBuild(-1)));
+      const which = el("div", "rose-builds-versus");
+      const picked = others[(state.buildIndex || 0) - 1];
+      if (picked) {
+        which.appendChild(el("span", "", `Build ${state.buildIndex} of ${others.length} · first item `));
+        which.appendChild(icon("items", picked.firstItem));
+        which.appendChild(el("span", "", ` · ${Math.round(picked.share * 100)}% of games`));
+      } else {
+        which.appendChild(el("span", "", `Automatic build (arrows: ${others.length} by first item)`));
+      }
+      builds.appendChild(which);
+      builds.appendChild(arrow("▶", () => stepBuild(1)));
+      panel.appendChild(builds);
+    }
 
     const build = state.build;
     panel.appendChild(row("Runes", build.perks.concat(build.shards).map((id) => icon("perks", id))));
@@ -328,6 +375,9 @@
       color: #f0e6d2; cursor: pointer; text-transform: uppercase; letter-spacing: 0.05em; font: inherit; }
     #${PANEL_ID} .rose-builds-import:disabled { opacity: 0.5; cursor: default; }
     #${PANEL_ID} .rose-builds-import:hover { background: #32281e; }
+    #${PANEL_ID} .rose-builds-role { flex: 1; height: 22px; background: #1e2328; border: 1px solid #3c3c41; color: #a09b8c; cursor: pointer; font: inherit; }
+    #${PANEL_ID} .rose-builds-role:hover { border-color: #785a28; color: #f0e6d2; }
+    #${PANEL_ID} .rose-builds-role-on { border-color: #c8aa6e; color: #f0e6d2; }
     #${PANEL_ID} .rose-builds-row { display: flex; align-items: center; gap: 4px; margin-top: 6px; }
     #${PANEL_ID} .rose-builds-label { width: 62px; color: #a09b8c; }
     #${PANEL_ID} .rose-builds-icon { width: 26px; height: 26px; border: 1px solid #3c3c41; vertical-align: middle; }

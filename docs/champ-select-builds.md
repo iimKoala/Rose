@@ -96,6 +96,24 @@ are taking".
   set ("If you need armour", "If you need magic resist", "More damage").
 - **The in-game strip** goes on, after the core build, with the chosen player's other usual items.
 
+## Changes on Nov 14 (the user's requests while playing)
+- **Other builds** ("there should be another arrow for other builds ... clicking the arrow for these builds
+  override the runes based on matchup"). The site splits a player's games by the first item built:
+  `firstItemStats.all.<item id>` has the same fields as `firstItemStats.all.all` (the other keys are `all`,
+  `top`, which names the most built first item, and pairs of items). `onetricks.player_builds` reads one build
+  per first item that started at least a tenth of the player's games, the most played first; its share is the
+  sum of its `popKeystone` shares. The panel gets a third pair of arrows: "Automatic build" (the usual or
+  matchup build, as before), then each of those. A picked build stands in for the matchup's (Rose's note says
+  so) and is imported under the player's name alone. Picking another player or opponent goes back to
+  automatic. A player with a single build by first item gets no arrows: it is the usual build again.
+- **Role buttons** ("an option to choose role, incase of swap or something"). Five buttons at the top of the
+  panel; champ select's own role is marked. A picked role is sent to Rose in place of champ select's, stays
+  through a champion trade, and ends with the champ select. Rose's side needed no change.
+- **Skill order in the shop** ("level 1 - 3 qwe. max skill order wqe"). The shop shows an item set's block
+  titles, so the first three skill points (`earlySkillPaths`, most used; `skillSlot` counts from 1) go on the
+  Start block's title and the max order on the build block's: "Start (levels 1-3: W Q E)", "Build in this
+  order (max W > Q > E)".
+
 ## Build steps (all written Nov 11; step 5 is the user's)
 
 1. Reader: `main/onetricks.py`.
