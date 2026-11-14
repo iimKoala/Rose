@@ -795,6 +795,13 @@ function showHealth(row, mod) {
                     line.firstChild.textContent = "Couldn't fix it: " + result.error;
                     return;
                 }
+                if (!result.repaired && (result.fixable || 0) > 0) {
+                    // the repair ran and changed nothing: say so, not the same line again as if nothing was pressed
+                    fixBtn.disabled = false;
+                    fixBtn.textContent = "Fix";
+                    line.firstChild.textContent = "Couldn't repair it (the reason is in Rose's log): still " + result.fixable + " problem(s)";
+                    return;
+                }
                 showHealth(row, {identity: mod.identity, health: result.health, fixable: result.fixable,
                                  problems: result.problems, repaired: result.repaired});
             });

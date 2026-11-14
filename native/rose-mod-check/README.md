@@ -4,6 +4,7 @@ LTK Manager's own mod check and repair as a separate program. Rose runs it on a 
 
 - Rules: [LeagueToolkit/ltk-manager](https://github.com/LeagueToolkit/ltk-manager), `crates/ltk-manager-problems`, tag `v1.33.0`, called the way LTK Manager's mod health check (`crates/ltk-manager-library/src/mods/health.rs`) and its archive repair (`crates/ltk-manager-library/src/mods/archive/repair.rs`) call them.
 - The repair's edit is LTK Manager's `RepairEdit` (`crates/ltk-manager-library/src/mods/archive/repair/delta.rs`), included in `src/main.rs`, writing to a new file instead of over the mod.
+- An archive the edit refuses (most often one that ships its WADs as loose files) is repaired the long way round, as LTK Manager's `repair_in_staging` does: unpacked into a folder in `%TEMP%`, fixed there, and packed whole into the new file.
 - License: GPL-3.0-or-later, like the code it calls and includes (see `LICENSE`). Rose itself stays MIT: it only runs this program and reads what it prints.
 - Name tables: LTK Manager's cache in `%LOCALAPPDATA%\LeagueToolkit\hashes`, opened read-only. Nothing is downloaded.
 - `Cargo.lock` is LTK Manager's from v1.33.0, so every library is the version LTK Manager was built with.

@@ -4,8 +4,8 @@
 //! https://github.com/LeagueToolkit/ltk-manager), called the way its mod health
 //! check calls them (crates/ltk-manager-library/src/mods/health.rs) and the way
 //! its repair calls them (crates/ltk-manager-library/src/mods/archive/repair.rs,
-//! repair_in_archive). Rose runs this as a separate program and reads the JSON
-//! it prints.
+//! repair_in_archive, and repair_in_staging for an archive the edit refuses).
+//! Rose runs this as a separate program and reads the JSON it prints.
 //!
 //! Check:  rose-mod-check <mod.fantome|.zip|.modpkg> [--league <League of Legends folder>]
 //! Repair: rose-mod-check <mod.fantome> --repair <output.fantome> [--league <folder>]
@@ -32,7 +32,8 @@ use ltk_manager_problems::{
     self as problems, Counts, FileChange, FileOutcome, FixReport, GameContent, HeldWrites, InstalledContent, KeptTable,
     ProjectFiles, Run,
 };
-use ltk_mod_project::ModProjectLayer;
+use ltk_mod_project::fantome::{FantomeFormat, FantomeImporter};
+use ltk_mod_project::{ModProject, ModProjectLayer, ProjectImporter, ProjectPacker};
 use ltk_wad::{PathResolver, WadHash, chunk_hash_of};
 use serde_json::{Value, json};
 
@@ -168,9 +169,19 @@ fn repaired(
             break;
         }
         let source_utf8 = Utf8Path::from_path(&source).ok_or("the mod path is not UTF-8")?;
-        let delta = held_delta(&held, source_utf8, &report)?;
-        apply_delta(source_utf8, output_utf8, &delta, None).map_err(|error| format!("Failed to edit {source_utf8}: {error}"))?;
-        applied += report.applied;
+        let edited = held_delta(&held, source_utf8, &report)
+            .and_then(|delta| apply_delta(source_utf8, output_utf8, &delta, None).map_err(|error| error.to_string()));
+        let fixed = match edited {
+            Ok(_) => report.applied,
+            // The edit refuses an archive it cannot rebase, most often one that ships its WADs as loose
+            // files. LTK Manager then goes the long way round (repair_in_staging), and so does this.
+            Err(refusal) => repaired_in_staging(&source, output_utf8, config, resolver, game)
+                .map_err(|error| format!("Failed to edit {source_utf8} ({refusal}) and to repack it: {error}"))?,
+        };
+        if fixed == 0 {
+            break;
+        }
+        applied += fixed;
         source = output.to_path_buf();
     }
     let run = check(&source, config, resolver, game)?;
@@ -178,6 +189,59 @@ fn repaired(
     answer["repaired"] = json!(applied);
     answer["output"] = if applied > 0 { json!(output.to_string_lossy()) } else { Value::Null };
     Ok(answer)
+}
+
+/// Repair `archive` the long way round: unpack it as a project, fix it there, and pack it whole into
+/// `output`. Returns the fixes applied; with 0 nothing is written.
+///
+/// LTK Manager's repair_in_staging and repack (v1.33.0, GPL-3.0-or-later:
+/// crates/ltk-manager-library/src/mods/archive/repair.rs), packing into a new file instead of over the archive.
+fn repaired_in_staging(
+    archive: &Path,
+    output: &Utf8Path,
+    config: &Config,
+    resolver: &WadPathResolver,
+    game: &Option<Arc<dyn GameContent>>,
+) -> Result<u32, String> {
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_nanos());
+    // shortcut: a run that is killed leaves this folder in %TEMP%; give it a cleanup if that ever shows
+    let staging = std::env::temp_dir().join(format!("rose-mod-check-{}-{stamp}", std::process::id()));
+    std::fs::create_dir_all(&staging).map_err(|error| format!("Could not create {}: {error}", staging.display()))?;
+    let outcome = fixed_in(&staging, archive, output, config, resolver, game);
+    let _ = std::fs::remove_dir_all(&staging);
+    outcome
+}
+
+/// The work of [`repaired_in_staging`], inside its staging directory.
+fn fixed_in(
+    staging: &Path,
+    archive: &Path,
+    output: &Utf8Path,
+    config: &Config,
+    resolver: &WadPathResolver,
+    game: &Option<Arc<dyn GameContent>>,
+) -> Result<u32, String> {
+    let staging_utf8 = Utf8Path::from_path(staging).ok_or("the staging path is not UTF-8")?;
+    let exclusions: &dyn PathResolver = resolver;
+    let packed = std::fs::File::open(archive).map_err(|error| format!("Could not read {}: {error}", archive.display()))?;
+    ProjectImporter::new(staging_utf8.to_path_buf())
+        .import(FantomeImporter::new(packed).with_path_resolver(exclusions))
+        .map_err(|error| format!("Failed to unpack the archive: {error}"))?;
+    let run = problems::analyze_within(staging, config, Budget::repair(), game.clone()).map_err(|error| error.to_string())?;
+    let wanted = run.live_fixable();
+    if wanted.is_empty() {
+        return Ok(0);
+    }
+    let report = problems::apply(staging, &run, &wanted, config, Some(exclusions), game.clone()).map_err(|error| error.to_string())?;
+    if report.applied == 0 {
+        return Ok(0);
+    }
+    let project = ModProject::load(staging_utf8).map_err(|error| error.to_string())?;
+    let writer = std::io::BufWriter::new(std::fs::File::create(output).map_err(|error| format!("Could not write {output}: {error}"))?);
+    ProjectPacker::new(project, staging_utf8.to_path_buf())
+        .pack(FantomeFormat::new(writer))
+        .map_err(|error| format!("Failed to pack the repaired mod: {error}"))?;
+    Ok(report.applied)
 }
 
 // The repair's edit, from LTK Manager v1.33.0 (GPL-3.0-or-later):
