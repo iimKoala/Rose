@@ -31,7 +31,7 @@ REPO = re.search(r'^REPO = "([^"]+)"', (ROOT / "scripts" / "rose_update.py").rea
 BRANCH = re.search(r'^BRANCH = "([^"]+)"', (ROOT / "scripts" / "rose_update.py").read_text(encoding="utf-8"), re.M).group(1)
 PUBLISHED = "refs/heads/published"          # the public commits, as they were sent
 PUBLISHED_FROM = "refs/published-from"      # the local commit the last public commit was made from
-SHORT = 5  # a private value shorter than this is searched as a whole word: "ned" is in "joined"
+SHORT = 5  # a private value shorter than this is searched as a whole word: a three-letter name is inside many words
 ACCOUNT_FIELDS = ("username", "riotid", "riot_id", "gamename", "game_name", "tagline", "name", "summonername", "email", "puuid", "note", "login")
 # What a server or a default uses as a tag or name: not private, and found all over the code
 ORDINARY = {"na1", "euw", "euw1", "eune", "eun1", "kr1", "br1", "lan", "las", "la1", "la2", "oce", "oc1", "jp1", "tr1", "rose", "league", "riot",
