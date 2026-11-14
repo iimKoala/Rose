@@ -417,6 +417,43 @@ def _alert(hwnd, user32=None, beep=None) -> bool:
     return True
 
 
+# Runs in every page of the store window and acts on Divine Skins only: it presses the close button of the
+# shop's "Tired of waiting?" offer, as the user would. The shop's wait itself stays as it is.
+# shortcut: written from a picture of the offer, not from the page (Rose does not read the shop's pages); if
+# the offer stays open its close button is built another way, so adjust the test in the inner loop.
+OFFER_CLOSER_JS = r"""(function () {
+    if (!/(^|\.)divineskins\.gg$/.test(location.hostname)) return;
+    var queued = false;
+    function closeOffer() {
+        queued = false;
+        var found = document.evaluate("//*[normalize-space(text())='Tired of waiting?']", document, null,
+                                      XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
+        for (var i = 0; i < found.snapshotLength; i++) {
+            var title = found.snapshotItem(i);
+            if (!title.getClientRects().length || Date.now() - (title.roseClosed || 0) < 1500) continue;
+            // the offer's own box: the nearest part of the page around the title that holds a close button
+            for (var box = title.parentElement; box && box !== document.body; box = box.parentElement) {
+                var buttons = box.querySelectorAll("button, [role='button']"), close = null;
+                for (var b = 0; b < buttons.length && !close; b++) {
+                    var said = buttons[b].getAttribute("aria-label"), text = buttons[b].textContent.trim();
+                    // a close button says so, or shows a lone sign (an icon, x); the offer's other button has words
+                    if (said ? /close|dismiss/i.test(said) : text.length < 2 || /^close$/i.test(text)) close = buttons[b];
+                }
+                if (close) {
+                    title.roseClosed = Date.now();
+                    close.click();
+                    break;
+                }
+            }
+        }
+    }
+    new MutationObserver(function () {
+        if (!queued) { queued = true; setTimeout(closeOffer, 200); }
+    }).observe(document, {childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style", "hidden", "open"]});
+})();
+"""
+
+
 def _parse_when(text: str) -> datetime:
     text = text.strip()
     if text.endswith("Z"):
@@ -1081,6 +1118,10 @@ class ModStore:
         self.core.DownloadStarting += self._on_download_starting
         self.core.SourceChanged += self._on_source_changed
         self.core.NewWindowRequested += self._on_new_window_requested
+        try:
+            self.core.AddScriptToExecuteOnDocumentCreatedAsync(OFFER_CLOSER_JS)
+        except Exception as e:  # noqa: BLE001 - the shops work without it
+            log.info(f"[ModStore] Could not add the offer closer: {e}")
 
     def _on_launching_external_uri_scheme(self, sender, args):
         args.Cancel = True

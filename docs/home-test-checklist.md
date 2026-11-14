@@ -174,6 +174,10 @@ Back and Installed.
    When the mod is downloaded and checked, Windows' notification sound plays and the store's taskbar button
    flashes: it is asking where the mod goes. It does the same when the install is done. With the store in
    front there is no sound and no flash, and the store never jumps in front of what you are doing.
+5. The "Tired of waiting?" box (Nov 14): after a download starts on Divine Skins, the box that offers
+   Divine+ should close by itself within a second. The shop's wait is not changed. The closer was written
+   from a picture of the box, not from the page, so if the box stays open, tell me: its X is built another
+   way than guessed.
 Not yet for Divine Skins: "Check for updates" (RuneForge only). Rose installs only what the site lets you
 download yourself.
 
