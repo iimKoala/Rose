@@ -154,6 +154,10 @@ Restart Rose, then play a game (a ranked or normal game shows the most; Practice
 2. Your own row has your full record. The others' win rates come from deeplol and appear a few seconds
    after the game starts; a player deeplol doesn't know shows only "N wins".
 3. Clicks go through it to the game, and it hides when you alt-tab away.
+4. The new look (Nov 14): a card a player like the account switcher's, with the rank's emblem, the tier in
+   gold and an LP bar. On the right of each card: SEASON, and under it the champion's name with the win
+   rate on that champion ("no games" when the player has none on it in solo queue this season). Your own
+   card has a gold edge and counts your last ranked games on the champion ("3 recent").
 Rose's log has `[STATS] Saved rank and win rate of 10 player(s) from the League client` and
 `[STATS] deeplol added the season's record and peak for N player(s)`. Your own account is never sent to
 deeplol. Design: `docs/player-stats-panel.md`.

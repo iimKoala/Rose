@@ -17,6 +17,9 @@ SERVICE = "https://b2c-api-cdn.deeplol.gg"
 PLATFORMS = {"NA": "NA1", "EUW": "EUW1", "EUNE": "EUN1", "KR": "KR", "JP": "JP1", "BR": "BR1",
              "LAN": "LA1", "LAS": "LA2", "OCE": "OC1", "TR": "TR1", "RU": "RU"}
 TIMEOUT_S = 6.0
+STATS_TIMEOUT_S = 10.0  # the champion stats are a large answer (2 MB unpacked for a player with many games)
+NO_RANK = {"wins": 0, "losses": 0, "ladderRank": 0, "ladderPercent": None, "peakTier": "", "peakLp": 0}
+_season = []  # deeplol's number for the season being played, asked once
 
 
 def new_session() -> requests.Session:
@@ -38,9 +41,46 @@ def solo_extras(solo) -> Optional[dict]:
             "peakTier": str(solo.get("high_tier") or ""), "peakLp": int(solo.get("high_lp") or 0)}
 
 
-def player_extras(session, name: str, tag: str, region: str = "NA") -> Optional[dict]:
+def current_season(session) -> Optional[int]:
+    """deeplol's number for the season being played (its champion stats are asked by season); asked once"""
+    if not _season:
+        try:
+            listed = (session.get(f"{SERVICE}/common/season-list", timeout=TIMEOUT_S).json() or {}).get("season_list") or []
+            _season.append(max(int(season) for season in listed))
+        except (requests.RequestException, ValueError, AttributeError, TypeError):
+            return None
+    return _season[0]
+
+
+def champion_record(stats, champion_id: int) -> Optional[dict]:
+    """{"championWins", "championLosses"}: a player's solo queue games on one champion this season, from
+    deeplol's champion stats answer (zeros when the player has none on it); None when it can't be read"""
+    try:
+        played = stats["counter_champion_stats"]["ranked_solo_5x5"]["enemy_champion_stats"]["All"]
+        entry = next((entry for entry in played if int(entry.get("champion_id") or 0) == champion_id), {})
+        return {"championWins": int(entry.get("wins") or 0), "championLosses": int(entry.get("losses") or 0)}
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return None
+
+
+def _champion_record(session, puuid: str, platform: str, champion_id: int) -> Optional[dict]:
+    """champion_record for a player deeplol knows; None when it doesn't answer"""
+    season = current_season(session)
+    if season is None:
+        return None
+    try:
+        answer = session.get(f"{SERVICE}/summoner/champion-stat", timeout=STATS_TIMEOUT_S,
+                             params={"puu_id": puuid, "season": season, "platform_id": platform})
+        return champion_record(answer.json(), champion_id) if answer.status_code == 200 else None
+    except (requests.RequestException, ValueError):
+        return None
+
+
+def player_extras(session, name: str, tag: str, region: str = "NA", champion_id: int = 0) -> Optional[dict]:
     """{"wins", "losses", "ladderRank", "ladderPercent", "peakTier", "peakLp"} of a player's solo queue on deeplol; None when
-    deeplol doesn't know the player, doesn't answer, or the region is one this file has no platform for."""
+    deeplol doesn't know the player, doesn't answer, or the region is one this file has no platform for.
+    With *champion_id* also "championWins" and "championLosses" on that champion, when deeplol gives them
+    (a third question; for a player without a rank they come with NO_RANK's zeros)."""
     platform = PLATFORMS.get(str(region or "").upper())
     if not (name and tag and platform):
         return None
@@ -54,6 +94,8 @@ def player_extras(session, name: str, tag: str, region: str = "NA") -> Optional[
                           params={"platform_id": platform, "summoner_id": info.get("summoner_id") or "", "puu_id": info["puu_id"]})
         if now.status_code != 200:
             return None
-        return solo_extras(((now.json() or {}).get("season_tier_info_dict") or {}).get("ranked_solo_5x5"))
+        extras = solo_extras(((now.json() or {}).get("season_tier_info_dict") or {}).get("ranked_solo_5x5"))
     except (requests.RequestException, ValueError, AttributeError, TypeError):
         return None
+    record = _champion_record(session, info["puu_id"], platform, champion_id) if champion_id else None
+    return {**(extras or NO_RANK), **record} if record else extras
