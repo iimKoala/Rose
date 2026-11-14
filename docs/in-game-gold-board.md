@@ -10,12 +10,13 @@ where in the middle of the scoreboard (once tab is held). And show for all lanes
 While Tab is held in a game, five small rows appear over the middle of the scoreboard, one per lane (top,
 jungle, mid, bot, support):
 
-    450 <   > 500
-    2900 >   < 400
+    -50 <   >
+    +2500 >   <
 
-Each number is the shop price of everything that player holds. The sign beside a number says how it compares
-with the lane opponent's (`>` more, `<` less, `=` the same). The numbers of the user's team are green when
-ahead, red when behind, gold when even; the enemy's are grey.
+The number, on the user's side of the row, is the lane's gold difference: the shop price of everything the
+user's player holds minus the lane opponent's (the user corrected the first version, which showed the two
+totals: "should be difference, not total"). `>` ahead (green), `<` behind (red), `0 =` even (gold); the
+enemy's side shows only the opposite sign, in grey. A lane without an opponent shows nothing.
 
 ## How
 

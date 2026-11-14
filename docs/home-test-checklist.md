@@ -122,9 +122,10 @@ restarts it once, as at the start of a game.
 
 ## 10. Gold board on the scoreboard (new, Nov 13; never run in a real game yet)
 Restart Rose. Start any game (Practice Tool is fine; a real Summoner's Rift game shows all five lanes).
-1. Hold **Tab**: over the scoreboard there are small rows like `2900 >   < 400`, one per lane from top to
-   support: each player's gold in items, your team's in green (ahead), red (behind) or gold (even), the
-   enemy's in grey. Release Tab: they are gone. They follow purchases within a second or two.
+1. Hold **Tab**: over the scoreboard there are small rows like `+2500 >   <`, one per lane from top to
+   support: on your side how much gold in items that lane is ahead (green, +) or behind (red, -), and only
+   the opposite sign on the enemy's side. Release Tab: they are gone. They follow purchases within a second
+   or two.
 2. **Place it once.** The first place is a guess (Rose cannot see your scoreboard). Hold **Ctrl as well as
    Tab**: the rows turn into one block with gold edges. Drag it with the left mouse button to the middle of
    the scoreboard; drag up or down with the **right** button until the rows sit on the scoreboard's rows;

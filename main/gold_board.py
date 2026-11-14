@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""The gold board: gold in items, lane against lane, over the middle of the game's scoreboard while Tab is held.
+"""The gold board: each lane's gold difference in items, over the middle of the game's scoreboard while Tab is held.
 
 Part of the in-game strip's program (main/build_overlay.py); the numbers come from main/gold_compare.py.
 Like the strip it never touches the game: always on top, lets the mouse through, never takes the keyboard.
@@ -109,12 +109,16 @@ class GoldBoard:
             top = index * self.pitch
             self.canvas.create_rectangle(0, top, WIDTH - 1, top + ROW - 1, fill=DARK, outline=GOLD if setup else DIM)
             for own, other, x, anchor, mine in ((left, right, middle - GAP, "e", mine_left), (right, left, middle + GAP, "w", not mine_left)):
-                if own is None:
-                    continue
+                if own is None or other is None:
+                    continue  # no opponent in this lane: nothing to compare
                 sign = compare(own, other)
-                colour = GREY if not mine else {">": GREEN, "<": RED}.get(sign, GOLD)
-                text = f"{own} {sign}" if anchor == "e" else f"{sign} {own}"
-                self.canvas.create_text(x, top + ROW // 2, text=text.strip(), anchor=anchor, fill=colour, font=("Segoe UI", 10, "bold"))
+                if mine:  # how far ahead or behind my team's player is, and the sign
+                    lead = f"{own - other:+d}" if own != other else "0"
+                    text = f"{lead} {sign}" if anchor == "e" else f"{sign} {lead}"
+                    colour = {">": GREEN, "<": RED}.get(sign, GOLD)
+                else:  # the opponent's side: the opposite sign alone
+                    text, colour = sign, GREY
+                self.canvas.create_text(x, top + ROW // 2, text=text, anchor=anchor, fill=colour, font=("Segoe UI", 10, "bold"))
 
     def tick(self, gold) -> None:
         """Called by the strip's program many times a second with the latest numbers (None: none yet)"""
