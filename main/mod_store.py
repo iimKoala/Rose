@@ -330,19 +330,45 @@ def _redact(uri: str) -> str:
         return "<unparseable>"
 
 
-def _is_runeforge(url: str) -> bool:
-    """True only for https://runeforge.dev or an https subdomain of it (the one place this check lives).
+# The shops the store window installs from: the name saved with each mod -> (its button's text, the page
+# the button opens, its host)
+SHOPS = {
+    "runeforge": ("RuneForge", "https://runeforge.dev/mods", "runeforge.dev"),
+    "divineskins": ("Divine Skins", "https://divineskins.gg/mods/lol", "divineskins.gg"),
+}
 
-    Strict on purpose: no user@ part, port, backslash, space or control character. urlparse and requests
-    read such URLs as different hosts ("https://evil.com\\@runeforge.dev" is runeforge.dev to urlparse,
-    evil.com to requests), so the check compares the whole host part exactly.
+
+def _shop_of(url: str) -> str:
+    """The shop a page or file address belongs to, "" for any other site (the one place this check lives).
+
+    Strict on purpose: https only, no user@ part, port, backslash, space or control character. urlparse and
+    requests read such URLs as different hosts ("https://evil.com\\@runeforge.dev" is runeforge.dev to
+    urlparse, evil.com to requests), so the check compares the whole host part exactly.
     """
     url = url or ""
     if "\\" in url or any(ord(c) <= 32 or ord(c) == 127 for c in url):
-        return False
+        return ""
     p = urlparse(url)
     host = p.netloc.lower()
-    return p.scheme == "https" and (host == "runeforge.dev" or host.endswith(".runeforge.dev"))
+    if p.scheme != "https":
+        return ""
+    return next((name for name, (_, _, shop_host) in SHOPS.items() if host == shop_host or host.endswith("." + shop_host)), "")
+
+
+def _is_runeforge(url: str) -> bool:
+    """True only for https://runeforge.dev or an https subdomain of it"""
+    return _shop_of(url) == "runeforge"
+
+
+def _page_slug(shop: str, page_url: str) -> str:
+    """The mod's own part of its page address: what tells one store mod from another (an update replaces the
+    copy with the same shop and slug). RuneForge: /mods/<slug>. Divine Skins: the last part of an address at
+    least three parts deep (/mods/lol/<slug>); a shorter one is a list of mods, not one mod, and gets none.
+    shortcut: Divine Skins' addresses are not known yet; settle this from Rose's log after a download there."""
+    parts = urlparse(page_url).path.strip("/").split("/")
+    if shop == "runeforge":
+        return parts[1] if len(parts) > 1 and parts[0] == "mods" else ""
+    return parts[-1] if len(parts) >= 3 else ""
 
 
 def _parse_when(text: str) -> datetime:
@@ -416,7 +442,7 @@ class _InstalledApi:
             return {"success": False, "error": str(e)}
 
     def open_page(self, url):
-        if _is_runeforge(url):
+        if _shop_of(url):
             self._store.window.load_url(url)
             return True
         return False
@@ -666,7 +692,7 @@ h1 {
 </head>
 <body>
 <div class="container">
-    <h1>Installed from RuneForge</h1>
+    <h1>Installed mods</h1>
     <button class="check-btn" id="checkBtn">Check for updates</button>
     <div class="status" id="status"></div>
     <div id="modsList"></div>
@@ -980,7 +1006,7 @@ class ModStore:
         self._Action = None
         self.window = webview.create_window(
             "Rose - Mod store",
-            "https://runeforge.dev/mods",
+            SHOPS["runeforge"][1],
             width=1200,
             height=820,
         )
@@ -1047,9 +1073,7 @@ class ModStore:
         author = qs.get("author", [""])[0]
         if _is_runeforge(url):
             page_url = self.core.Source
-            parts = urlparse(page_url).path.strip("/").split("/")
-            slug = parts[1] if len(parts) > 1 and parts[0] == "mods" else ""
-            info = {"url": url, "name": name, "author": author, "pageUrl": page_url, "slug": slug}
+            info = {"url": url, "name": name, "author": author, "pageUrl": page_url, "slug": _page_slug("runeforge", page_url)}
             threading.Thread(target=self.start_install, args=(info,), daemon=True).start()
         else:
             log.info(f"[ModStore] Install link refused: {_redact(uri)}")
@@ -1081,7 +1105,8 @@ class ModStore:
             title = ""
 
         # shortcut: a name made from the page address loses the store's capitals and punctuation; read the name from the page another way once the log shows why the title fails
-        name = info.get("name") or title.split(" - ")[0].strip() or info.get("slug", "").replace("-", " ").title()
+        # the page's title up to its first " - " or " | " (the shops put their own name after one)
+        name = info.get("name") or re.split(r" [-|] ", title)[0].strip() or info.get("slug", "").replace("-", " ").title()
 
         try:
             page_text = self.window.evaluate_js("document.body.innerText.slice(0, 4000)") or ""
@@ -1194,7 +1219,7 @@ class ModStore:
                     "skinIds": choice.get("skinIds") or [],
                     "category": choice.get("category"),
                     "origin": {
-                        "source": "runeforge",
+                        "source": info.get("source") or "runeforge",
                         "slug": info.get("slug", ""),
                         "pageUrl": info.get("pageUrl", ""),
                         "releaseId": release_id,
@@ -1219,8 +1244,8 @@ class ModStore:
             self.show_status("Not installed: " + str(result.get("error")))
 
     def _on_download_starting(self, sender, args):
-        is_runeforge = _is_runeforge(self.core.Source)
-        if not is_runeforge:
+        shop = _shop_of(self.core.Source)
+        if not shop:
             log.info(f"[ModStore] DownloadStarting on {_redact(self.core.Source)}: Uri={_redact(args.DownloadOperation.Uri)}, ResultFilePath={Path(args.ResultFilePath).name}")
             return
 
@@ -1237,14 +1262,14 @@ class ModStore:
             return
 
         page_url = self.core.Source
-        page_parts = urlparse(page_url).path.strip("/").split("/")
-        slug = page_parts[1] if len(page_parts) > 1 and page_parts[0] == "mods" else ""
+        slug = _page_slug(shop, page_url)
 
         def _on_state_changed(sender_state, args_state):
             op = sender_state
             state = str(op.State)
             if state == "Completed":
-                threading.Thread(target=self.start_install, args=({"file": str(op.ResultFilePath), "pageUrl": page_url, "slug": slug},), daemon=True).start()
+                info = {"file": str(op.ResultFilePath), "pageUrl": page_url, "slug": slug, "source": shop}
+                threading.Thread(target=self.start_install, args=(info,), daemon=True).start()
             elif state == "Interrupted":
                 log.info("[ModStore] Download interrupted: " + Path(str(op.ResultFilePath)).name + " (" + str(op.InterruptReason) + ")")
                 Path(str(op.ResultFilePath)).unlink(missing_ok=True)
@@ -1363,7 +1388,7 @@ class ModStore:
             ws.close()
 
     def _build_bar(self, form):
-        """Native bar at the bottom of the window: Back, Home, Installed & updates, status."""
+        """Native bar at the bottom of the window: Back, a button for each shop, Installed & updates, status."""
         try:
             import clr
             clr.AddReference("System.Windows.Forms")
@@ -1378,9 +1403,10 @@ class ModStore:
             bar.Height = 36
             bar.BackColor = dark
             x = 8
-            for text, width, action in (("◀ Back", 80, lambda: self.window.evaluate_js("history.back()")),
-                                        ("Home", 70, lambda: self.window.load_url("https://runeforge.dev/mods")),
-                                        ("Installed && updates", 150, self.show_installed)):
+            buttons = [("◀ Back", 80, lambda: self.window.evaluate_js("history.back()"))]
+            buttons += [(label, 100, lambda home=home: self.window.load_url(home)) for label, home, _host in SHOPS.values()]
+            buttons += [("Installed && updates", 150, self.show_installed)]
+            for text, width, action in buttons:
                 b = Button()
                 b.Text = text
                 b.FlatStyle = FlatStyle.Flat

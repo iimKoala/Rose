@@ -158,6 +158,19 @@ Rose's log has `[STATS] Saved rank and win rate of 10 player(s) from the League 
 `[STATS] deeplol added the season's record and peak for N player(s)`. Your own account is never sent to
 deeplol. Design: `docs/player-stats-panel.md`.
 
+## 13. Mod store: Divine Skins as a second shop (first step, Nov 14)
+Restart Rose and open the Mod store. The bar at the bottom now has **RuneForge** and **Divine Skins** beside
+Back and Installed.
+1. Press **Divine Skins**: the site opens in the store window (its cookie box and any sign-in are yours to
+   answer; Rose reads nothing of them).
+2. Open a League mod's page and press the site's own download. If the site hands over a mod file (.fantome,
+   .zip, .modpkg), Rose checks it, asks where it goes, and installs it: it then shows in the same Installed
+   list, with Open page, Rename, Delete and Fix.
+3. If nothing happens, that is expected for now: the site's download may work another way. Tell me you
+   tried, and the rest is done from Rose's store log (`mod_store_*.log`), which shows what the site did.
+Not yet for Divine Skins: "Check for updates" (RuneForge only). Rose installs only what the site lets you
+download yourself.
+
 If anything goes wrong: tray > Open Logs folder. The account window's log is `account_window_*.log`;
 the store's is `mod_store_*.log` (never contains the signed download links). LTK Manager's crash reports are in
 `%APPDATA%\dev.leaguetoolkit.manager\incidents`.
