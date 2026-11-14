@@ -114,6 +114,16 @@ are taking".
   Start block's title and the max order on the build block's: "Start (levels 1-3: W Q E)", "Build in this
   order (max W > Q > E)".
 
+- **A player's page is about one champion** (the user's Jayce jungle game: "Jeykup #xie has no recent games
+  on this champion", though he tops Jayce's jungle list). `/players/<puuid>` carries `games` for ONE champion,
+  the player's most played (`championKey`); the ranking page links to the others as `/players/<puuid>#Jayce`,
+  a part of the address a page request does not send, and no address parameter changes it (tried: champion,
+  championKey, champ, championId, key). The page does hold a short summary of the other champions
+  (`profiles.<season>.championMains.<id>.build`: keystone, items, spells per game) but not the six runes, so
+  no rune page can be made from it. So `_players` passes such a player over and shows the next ones whose
+  page has a build, reading at most `PAGES_TRIED` pages; the panel's note names who is not shown. On Jayce
+  jungle that is three of the list's first four.
+
 ## Build steps (all written Nov 11; step 5 is the user's)
 
 1. Reader: `main/onetricks.py`.

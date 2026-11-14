@@ -18,6 +18,7 @@ log = get_logger()
 
 LCU_LANES = {"top": "top", "jungle": "jungle", "middle": "mid", "bottom": "bot", "utility": "supp"}
 PLAYERS_SHOWN = 3
+PAGES_TRIED = 8  # players' pages read at most to find three with a build for the champion
 AUTO, GENERAL = -1, 0  # "versus" values from the panel: guess the lane opponent / the usual build
 UNKNOWN_SHARES = dict.fromkeys(onetricks.LANES, 0.2)  # a champion whose page can't be read may be anywhere
 # The needs the panel and the item set offer, by the League client's item categories
@@ -65,11 +66,44 @@ def _others(puuid: str, champion_id: int) -> list:
     return builds if len(builds) > 1 else []
 
 
-def _players(champion: str, lane: str) -> list:
-    """The three players shown: the best who mostly play *lane*, filled up from the rest when that lane has few"""
+def _candidates(champion: str, lane: str) -> list:
+    """A champion's players in the order Rose tries them: the best who mostly play *lane*, then the rest"""
     everyone = _ranking(champion)[0]
-    players = [player for player in everyone if not lane or player["lane"] == lane][:PLAYERS_SHOWN]
-    players += [player for player in everyone if player not in players][:PLAYERS_SHOWN - len(players)]
+    ordered = [player for player in everyone if not lane or player["lane"] == lane]
+    return ordered + [player for player in everyone if player not in ordered]
+
+
+def _players(champion: str, lane: str, champion_id: int) -> list:
+    """The three players shown: the first of _candidates whose page has a build for this champion.
+
+    The site's page for a player is about ONE champion, their most played. A player high on two champions'
+    lists has a build for one of them only and is passed over on the other (Jeykup tops Jayce's and Qiyana's
+    jungle lists; his page is Qiyana's). So is a player whose page can't be read. At most PAGES_TRIED pages
+    are read; a second page that can't be read is the site's trouble and is raised.
+    """
+    ordered = _candidates(champion, lane)[:PAGES_TRIED]
+
+    def read(player: dict):
+        try:
+            return _build(player["puuid"], champion_id)
+        except onetricks.OnetricksError as e:
+            return e
+
+    with ThreadPoolExecutor(max_workers=PLAYERS_SHOWN) as pool:  # the first three at once: usually they are the three
+        ahead = list(pool.map(read, ordered[:PLAYERS_SHOWN]))
+    players, failed = [], []
+    for at, player in enumerate(ordered):
+        if len(players) == PLAYERS_SHOWN:
+            break
+        found = ahead[at] if at < len(ahead) else read(player)
+        if isinstance(found, onetricks.OnetricksError):
+            failed.append(found)
+            if len(failed) > 1:
+                raise failed[0]
+        elif found:
+            players.append(player)
+    if not players and failed:
+        raise failed[0]
     return players
 
 
@@ -128,9 +162,12 @@ def panel_state(lcu, names: dict, champion_id: int, lcu_lane: str = "", enemy_id
     """
     champion = names.get(champion_id, "")
     lane = LCU_LANES.get(lcu_lane or "", "")
-    players = _players(champion, lane)
+    players = _players(champion, lane, champion_id)
+    ordered = _candidates(champion, lane)
     if not players:
-        raise onetricks.OnetricksError("onetricks.gg lists no players for this champion")
+        raise onetricks.OnetricksError("None of the top players' pages on onetricks.gg has a build for this champion"
+                                       if ordered else "onetricks.gg lists no players for this champion")
+    passed_over = [other["name"] for other in ordered[:ordered.index(players[-1])] if other not in players]
     index = player_index % len(players)
     player = players[index]
     opponents = _opponents(list(enemy_ids), names, lane)
@@ -155,6 +192,9 @@ def panel_state(lcu, names: dict, champion_id: int, lcu_lane: str = "", enemy_id
         note = f"Your pick: this build is used instead of the one against {against}" if against else ""
         against = ""
     build = dict(build, perks=page_order(lcu, build))  # the keystone first; a copy, the kept build stays as read
+    if passed_over:  # so the list is not a riddle next to the site's own
+        note = (note + ". " if note else "") + (f"Not shown: {', '.join(passed_over)} "
+                                                "(onetricks.gg's page for them has no build for this champion)")
     if categories:
         build = dict(build, situational=_situational(players, champion_id, build, categories))
     return {
