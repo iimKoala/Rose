@@ -23,6 +23,24 @@ from utils.core.utilities import get_champion_id_from_skin_id
 
 log = logging.getLogger(__name__)
 
+# What the Installed page asks for again every time it opens, kept while the file it was made from is unchanged
+_THUMBNAILS: dict = {}  # file stamp -> the picture's data URI (24 pictures took 1.2 s to make again, Nov 13)
+_VERDICTS: dict = {}  # (the mod's file stamp, the game's stamp) -> check_mod's answer (24 mods took about 20 s)
+_KEPT_ANSWERS = 256  # of each; a changed file leaves its old answer behind, so start over past this
+
+
+def _file_stamp(path: Path) -> tuple:
+    """(path, size, time of the last change): an answer about a file holds while this stays the same"""
+    stat = Path(path).stat()
+    return str(path), stat.st_size, stat.st_mtime_ns
+
+
+def _keep(answers: dict, stamp, answer):
+    if len(answers) >= _KEPT_ANSWERS:
+        answers.clear()
+    answers[stamp] = answer
+    return answer
+
 
 def store_downloads_dir() -> Path:
     """Return the store-downloads directory under Rose's user data, creating it if missing."""
@@ -254,7 +272,7 @@ class ModStoreHandlersMixin:
                 if mod.rose_copy is None:
                     entry["health"] = "ltk"
                 else:
-                    entry.update(overlay.check_mod(mod.rose_copy, mod.name, repair=False) or {"health": "unknown"})
+                    entry.update(self._store_verdict(overlay, mod))
                 return entry
 
             # 3 checks at once: the user's 6 mods took 9.4 s one after another, 2.6 s this way (Nov 10)
@@ -264,6 +282,25 @@ class ModStoreHandlersMixin:
         except Exception as e:
             log.warning("mod-store-health failed: %s", e)
             self._send_mod_store_response(payload, {"type": "mod-store-health-response", "success": False, "error": str(e)})
+
+    @staticmethod
+    def _store_verdict(overlay, mod) -> dict:
+        """check_mod's answer for a mod as it is (no repair). An archive's answer is kept until the archive
+        or the game's program changes (a repair, an update, a patch); a mod stored as a folder, and a check
+        that did not run, are asked again every time."""
+        stamp = None
+        try:
+            if mod.rose_copy.is_file():
+                game = Path(overlay.game_dir) / "League of Legends.exe"
+                stamp = (_file_stamp(mod.rose_copy), _file_stamp(game) if game.is_file() else None)
+        except OSError:
+            stamp = None
+        if stamp is not None and stamp in _VERDICTS:
+            return dict(_VERDICTS[stamp])
+        result = overlay.check_mod(mod.rose_copy, mod.name, repair=False)
+        if result is None:
+            return {"health": "unknown"}
+        return dict(result if stamp is None else _keep(_VERDICTS, stamp, result))
 
     def _handle_mod_store_fix(self, payload: dict) -> None:
         """Repair one mod installed from the store in place, as an install does (rose-mod-check)."""
@@ -299,27 +336,38 @@ class ModStoreHandlersMixin:
 
     def _store_thumbnail(self, mod) -> str:
         """The mod's picture, small, as a PNG data URI ("" when it has none): its image beside the
-        manifest, else META/image.png in Rose's copy. Re-encoded, so the page never gets the mod's own file."""
+        manifest, else META/image.png in Rose's copy. Re-encoded, so the page never gets the mod's own file.
+        Kept until the file it was made from changes."""
         try:
             source = next((path for path in mod.image_paths() if path.exists()), None)
-            if source is not None:
-                data = source.read_bytes()
-            elif mod.rose_copy is not None and zipfile.is_zipfile(mod.rose_copy):
-                with zipfile.ZipFile(mod.rose_copy) as archive:
-                    name = next((n for n in archive.namelist() if n.lower() in ("meta/image.png", "meta/image.jpg")), None)
-                    if name is None or archive.getinfo(name).file_size > 20 * 1024 * 1024:
-                        return ""
-                    data = archive.read(name)
-            else:
+            origin = source or mod.rose_copy  # the file the picture is read from
+            if origin is None:
                 return ""
-            with Image.open(io.BytesIO(data)) as image:
-                image.thumbnail((144, 144))
-                out = io.BytesIO()
-                image.convert("RGBA").save(out, "PNG")
-            return "data:image/png;base64," + base64.b64encode(out.getvalue()).decode("ascii")
+            stamp = _file_stamp(origin)
+            if stamp not in _THUMBNAILS:
+                _keep(_THUMBNAILS, stamp, self._make_thumbnail(source, mod.rose_copy))
+            return _THUMBNAILS[stamp]
         except Exception as e:  # a picture must never break the list
             log.debug("No picture for %s: %s", mod.name, e)
             return ""
+
+    @staticmethod
+    def _make_thumbnail(source, rose_copy) -> str:
+        if source is not None:
+            data = source.read_bytes()
+        elif zipfile.is_zipfile(rose_copy):
+            with zipfile.ZipFile(rose_copy) as archive:
+                name = next((n for n in archive.namelist() if n.lower() in ("meta/image.png", "meta/image.jpg")), None)
+                if name is None or archive.getinfo(name).file_size > 20 * 1024 * 1024:
+                    return ""
+                data = archive.read(name)
+        else:
+            return ""
+        with Image.open(io.BytesIO(data)) as image:
+            image.thumbnail((144, 144))
+            out = io.BytesIO()
+            image.convert("RGBA").save(out, "PNG")
+        return "data:image/png;base64," + base64.b64encode(out.getvalue()).decode("ascii")
 
     def _handle_mod_store_delete(self, payload: dict) -> None:
         """Delete one mod installed from the store (the Installed list's Delete button), and its store note."""
