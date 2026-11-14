@@ -34,11 +34,17 @@ enemy's side shows only the opposite sign, in grey. A lane without an opponent s
   runs when there is no build to follow): always on top, lets the mouse through, never takes the keyboard,
   transparent between the rows. Shown only while Tab is down (`GetAsyncKeyState`), Alt is not (Alt+Tab), and
   the game's window (`RiotWindowClass`) is the one in front.
-- **Setting it up** (once): where the scoreboard's rows are depends on the screen and the HUD scale, and Rose
-  cannot see the game, so the first place is a guess. Hold **Ctrl as well as Tab**: the board turns into one
-  solid block; drag it with the left button, drag up or down with the right button to change the distance
-  between the rows, double-click if the user's numbers are on the wrong side. Saved in
-  `state/build_guide/gold_board.json`.
+- **Where it is.** Measured on the user's scoreboard (a picture of the screen, 2560x1440, HUD scale 100%,
+  Nov 13): the scoreboard's rows are 100.3 px apart (0.0697 of the screen's height), the line between the two
+  teams is 13 px right of the screen's middle (0.009 of the height), and each row has a free band about 33 px
+  high above its item icons, the first at 0.3464 of the height. The board's rows sit in those bands, centred
+  on that line, and each row's dark box is only as wide as its text, so no item or portrait is covered. These
+  are the defaults for HUD scale 100%; the first guess (rows 55 px apart, for a small HUD) drifted off the
+  lanes.
+- **Moving it** (another HUD scale, or taste): hold **Ctrl as well as Tab**: the board turns into one solid
+  block; drag it with the left button, drag up or down with the right button to change the distance between
+  the rows, double-click if the user's numbers are on the wrong side. Saved in
+  `state/build_guide/gold_board.json`. Never tried in a real game yet.
 - **Which team is the left column.** Not confirmed for the scoreboard, so the double-click switches between
   the two possible layouts: the blue team on the left (the default), or the user's own team on the left
   (`mine_left`: the columns then change places when the user is on the red team). Either way it stays right
@@ -46,8 +52,9 @@ enemy's side shows only the opposite sign, in grey. A lane without an opponent s
 
 ## Not checked, and risks
 
-- Never run over the real scoreboard: the default place and row distance are guesses, and whether the
-  scoreboard shows blue on the left for a red-side player is not confirmed (hence the double-click).
+- The default place is measured for HUD scale 100% on one screen; another HUD scale needs the one-time
+  move. Whether the scoreboard shows blue on the left for a red-side player is not confirmed (hence the
+  double-click): the picture was of a blue-side game.
 - The game with a scoreboard key other than Tab is not covered.
 - Like the strip, the window is drawn by Windows over a borderless or windowed game; exclusive full screen
   hides it.

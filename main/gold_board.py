@@ -31,9 +31,11 @@ class GoldBoard:
         self.grab, self.stretch = (0, 0), (0, 0)
         saved = self._saved()
         screen_w, screen_h = root.winfo_screenwidth(), root.winfo_screenheight()
-        # shortcut: where the scoreboard's rows are depends on the screen and the HUD scale, so these are
-        # only a first guess; the user sets the board up once (Ctrl+Tab, see above) and it is saved
-        self.pitch = int(saved.get("pitch") or round(screen_h * 0.038))
+        # shortcut: the defaults are measured for HUD scale 100% only (the user's scoreboard, 2560x1440, Nov 13:
+        # rows 0.0697 of the screen's height apart, the free band at the top of the first row at 0.3464 of it,
+        # the line between the teams 0.009 of it right of the middle); another HUD scale needs the one-time
+        # set up (Ctrl+Tab, see above). Read the game's GlobalScale here if that ever matters.
+        self.pitch = int(saved.get("pitch") or round(screen_h * 0.0697))
         self.mine_left = bool(saved.get("mine_left"))  # the left column: False the blue team, True my own team
         self.top = tk.Toplevel(root)
         self.top.overrideredirect(True)
@@ -41,7 +43,7 @@ class GoldBoard:
         self.top.attributes("-transparentcolor", CLEAR)  # only the rows show: the scoreboard stays visible between them
         self.canvas = tk.Canvas(self.top, width=WIDTH, height=ROW, bg=CLEAR, highlightthickness=0)
         self.canvas.pack()
-        x, y = saved.get("x", (screen_w - WIDTH) // 2), saved.get("y", round(screen_h * 0.42))
+        x, y = saved.get("x", round(screen_w / 2 + screen_h * 0.009) - WIDTH // 2), saved.get("y", round(screen_h * 0.3464))
         self.top.geometry(f"{WIDTH}x{ROW}+{int(x)}+{int(y)}")
         self.top.withdraw()
         self.top.update_idletasks()
@@ -107,10 +109,12 @@ class GoldBoard:
         middle = WIDTH // 2
         for index, (left, right) in enumerate(rows):
             top = index * self.pitch
-            self.canvas.create_rectangle(0, top, WIDTH - 1, top + ROW - 1, fill=DARK, outline=GOLD if setup else DIM)
+            if setup:  # set up: every row's place, full width
+                self.canvas.create_rectangle(0, top, WIDTH - 1, top + ROW - 1, fill=DARK, outline=GOLD)
+            if left is None or right is None:
+                continue  # no opponent in this lane: nothing to compare
+            texts = []
             for own, other, x, anchor, mine in ((left, right, middle - GAP, "e", mine_left), (right, left, middle + GAP, "w", not mine_left)):
-                if own is None or other is None:
-                    continue  # no opponent in this lane: nothing to compare
                 sign = compare(own, other)
                 if mine:  # how far ahead or behind my team's player is, and the sign
                     lead = f"{own - other:+d}" if own != other else "0"
@@ -118,7 +122,11 @@ class GoldBoard:
                     colour = {">": GREEN, "<": RED}.get(sign, GOLD)
                 else:  # the opponent's side: the opposite sign alone
                     text, colour = sign, GREY
-                self.canvas.create_text(x, top + ROW // 2, text=text, anchor=anchor, fill=colour, font=("Segoe UI", 10, "bold"))
+                texts.append(self.canvas.create_text(x, top + ROW // 2, text=text, anchor=anchor, fill=colour, font=("Segoe UI", 10, "bold")))
+            if not setup:  # a dark box only as wide as the row's text, so little of the scoreboard is hidden
+                boxes = [self.canvas.bbox(item) for item in texts]
+                self.canvas.tag_lower(self.canvas.create_rectangle(
+                    min(box[0] for box in boxes) - 5, top, max(box[2] for box in boxes) + 5, top + ROW - 1, fill=DARK, outline=DIM))
 
     def tick(self, gold) -> None:
         """Called by the strip's program many times a second with the latest numbers (None: none yet)"""
