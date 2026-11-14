@@ -72,6 +72,16 @@ def ordered_perks(build: dict, styles: list) -> list:
     return ordered
 
 
+def page_order(lcu, build: dict) -> list:
+    """The six runes as a rune page shows them: the keystone, the main tree's three, the second tree's two.
+    The site lists them by number, which puts the keystone anywhere. As the site lists them when the
+    client's rune trees can't be read or the runes don't fit them."""
+    try:
+        return ordered_perks(build, _read(lcu, "/lol-perks/v1/styles"))[:6]
+    except BuildImportError:
+        return list(build.get("perks") or [])
+
+
 def import_runes(lcu, build: dict, name: str) -> str:
     """Write the build's runes to Rose's rune page and select it. Returns what was done."""
     page = {"name": name, "primaryStyleId": build.get("primaryStyle"), "subStyleId": build.get("subStyle"),

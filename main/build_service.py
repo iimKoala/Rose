@@ -11,7 +11,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 
 from main import onetricks
-from main.build_import import import_build
+from main.build_import import import_build, page_order
 from utils.core.logging import get_logger
 
 log = get_logger()
@@ -134,6 +134,7 @@ def panel_state(lcu, names: dict, champion_id: int, lcu_lane: str = "", enemy_id
             note = f"No recent game against {names[versus]}: this is the usual build"
     if not build:
         raise onetricks.OnetricksError(f"{player['name']} has no recent games on this champion")
+    build = dict(build, perks=page_order(lcu, build))  # the keystone first; a copy, the kept build stays as read
     if categories:
         build = dict(build, situational=_situational(players, champion_id, build, categories))
     return {

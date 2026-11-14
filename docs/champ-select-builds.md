@@ -37,6 +37,9 @@ Lookup tables on the same page: `runes`, `itemData`, `summonerSpells`, `champion
    user presses the panel's **Import** button (the user after the first live test, Nov 11: "it shouldn't just
    auto import. should be a clickable button"); stepping to another player or opponent brings the button back.
    The panel is dragged by its title bar and remembers its place (the user, Nov 11: "window should be draggable").
+   The Runes row is in rune-page order: the keystone first, the main tree's three, the second tree's two, the
+   shards (`build_import.page_order`). The site lists the six runes by number, and drawn that way the keystone
+   sat wherever its number fell (the user, Nov 14: "sometimes the keystone doesnt show").
 3. **What is imported**, through the League client's own local API, as other build tools do:
    rune page (one page Rose owns and overwrites, named after the player), summoner spells (Flash stays on the
    key it is on now), an item set for the in-game shop.
