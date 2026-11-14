@@ -17,20 +17,6 @@
   let activeAccountId = null;
   let panelOpen = false;
   let panelElement = null;
-  let currentView = "list"; // "list" or "login"
-
-  /**
-   * Escape HTML special characters to prevent XSS (CWE-79)
-   */
-  function escapeHtml(str) {
-    if (typeof str !== "string") return "";
-    return str
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;")
-      .replace(/'/g, "&#039;");
-  }
 
   // Logging
   function log(level, message) {
@@ -250,12 +236,7 @@
   // Render the account switching UI
   function renderContent(container) {
     container.innerHTML = "";
-
-    if (currentView === "list") {
-      renderListView(container);
-    } else if (currentView === "login") {
-      renderLoginView(container);
-    }
+    renderListView(container);
   }
 
   // Render the account list view
@@ -589,7 +570,6 @@
     if (!panelOpen) return;
 
     panelOpen = false;
-    currentView = "list";
 
     const navItem = document.getElementById(NAV_ITEM_ID);
     if (navItem) navItem.removeAttribute("active");

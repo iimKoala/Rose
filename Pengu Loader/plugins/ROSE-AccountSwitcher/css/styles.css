@@ -208,14 +208,6 @@
   text-overflow: ellipsis;
 }
 
-.account-email {
-  font-size: 11px;
-  color: #7d7d7d;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .account-meta {
   display: flex;
   align-items: center;
@@ -244,11 +236,6 @@
 .account-note {
   font-size: 11px;
   color: #a09b8c;
-}
-
-.account-login-count {
-  font-size: 10px;
-  color: #5c5b56;
 }
 
 .active-badge {
@@ -325,82 +312,6 @@
 .account-btn-danger:hover {
   background: rgba(255, 107, 107, 0.15);
   border-color: #ff6b6b;
-}
-
-/* Login form */
-.login-form-container {
-  width: 100%;
-}
-
-.login-form-title {
-  font-size: 16px;
-  color: #c8aa6e;
-  text-align: center;
-  margin-bottom: 16px;
-}
-
-.form-group {
-  margin-bottom: 12px;
-}
-
-.form-label {
-  display: block;
-  font-size: 12px;
-  color: #cdbe91;
-  margin-bottom: 4px;
-}
-
-.form-input {
-  width: 100%;
-  padding: 8px 12px;
-  background: rgba(60, 60, 65, 0.8);
-  border: 1px solid #5c5b56;
-  border-radius: 4px;
-  color: #cdbe91;
-  font-size: 13px;
-  font-family: "Beaufort for LOL", serif;
-  box-sizing: border-box;
-}
-
-.form-input::placeholder {
-  color: #7d7d7d;
-  font-family: "Beaufort for LOL", serif;
-}
-
-.form-input:focus {
-  outline: none;
-  border-color: #c8aa6e;
-}
-
-.form-select {
-  width: 100%;
-  padding: 8px 12px;
-  background: rgba(60, 60, 65, 0.8);
-  border: 1px solid #5c5b56;
-  border-radius: 4px;
-  color: #cdbe91;
-  font-size: 13px;
-  font-family: "Beaufort for LOL", serif;
-  box-sizing: border-box;
-  appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23cdbe91' d='M6 8L1 3h10z'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 10px center;
-  cursor: pointer;
-}
-
-.form-select:focus {
-  outline: none;
-  border-color: #c8aa6e;
-}
-
-.form-row {
-  display: flex;
-  gap: 8px;
-}
-
-.form-row .form-group {
-  flex: 1;
 }
 
 /* Status messages */
