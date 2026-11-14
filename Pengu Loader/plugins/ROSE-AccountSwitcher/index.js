@@ -71,15 +71,9 @@
     });
   }
 
-  // Get initial from email (for avatar)
-  function getInitial(email) {
-    if (!email) return "?";
-    // Try to get summoner name first, fallback to email
-    const parts = email.split("@")[0].split(".");
-    if (parts.length >= 2) {
-      return (parts[0][0] + parts[1][0]).toUpperCase();
-    }
-    return email.charAt(0).toUpperCase();
+  // The letter on an account's round avatar: the first of its Riot ID ("?" before Rose has seen it signed in)
+  function getInitial(riotId) {
+    return riotId ? riotId.charAt(0).toUpperCase() : "?";
   }
 
   // Nav bar icons, drawn as masks in the client's gold like its own icons

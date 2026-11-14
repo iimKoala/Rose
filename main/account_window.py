@@ -111,7 +111,7 @@ class Api:
                 "skippedFile": str(result.skipped_file) if result.skipped_file else ""}
 
     def open_mod_store(self):
-        """Open the mod store window, like the old window's MOD STORE button (one store at a time)"""
+        """Open the mod store window (one store at a time)"""
         from main.account_gui import open_mod_store
         open_mod_store()
         return {"ok": True}
