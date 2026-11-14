@@ -408,6 +408,13 @@ class _InstalledApi:
         except Exception as e:
             return {"success": False, "error": str(e)}
 
+    def rename_mod(self, identity, new_name):
+        """Give one installed mod the name Rose shows (here and in its own mod lists); its file is not renamed."""
+        try:
+            return self._store.request_rose("mod-store-rename", {"identity": str(identity), "newName": str(new_name)}, timeout=30)
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
     def open_page(self, url):
         if _is_runeforge(url):
             self._store.window.load_url(url)
@@ -594,6 +601,20 @@ h1 {
     display: flex;
     gap: 8px;
 }
+.rename-box {
+    display: block;
+    width: 100%;
+    max-width: 420px;
+    margin-top: 6px;
+    padding: 4px 8px;
+    background: #010a13;
+    color: #f0e6d2;
+    border: 1px solid #c8aa6e;
+    border-radius: 4px;
+    font-family: 'Segoe UI', sans-serif;
+    font-size: 13px;
+    font-weight: normal;
+}
 .open-btn.danger-btn {
     color: #e84057;
     border-color: #e84057;
@@ -691,6 +712,61 @@ function deleteButton(card, mod) {
     return btn;
 }
 
+// Rename: the button opens a text box under the name; Enter or Save keeps it, Esc cancels. Rose changes
+// only the name it shows (in its own mod lists too), never the mod's file
+function renameButton(name, mod) {
+    var btn = document.createElement("button");
+    btn.className = "open-btn";
+    btn.textContent = "Rename";
+    var box = null;
+    function close() {
+        if (box) name.removeChild(box);
+        box = null;
+        btn.disabled = false;
+        btn.textContent = "Rename";
+    }
+    function save() {
+        if (btn.disabled) return;
+        var wanted = box.value.trim();
+        if (!wanted || wanted === mod.name) {
+            close();
+            return;
+        }
+        btn.disabled = true;
+        btn.textContent = "Saving...";
+        pywebview.api.rename_mod(mod.identity, wanted).then(function(result) {
+            var status = document.getElementById("status");
+            if (result.success) {
+                status.textContent = "Renamed " + mod.name + " to " + result.displayName;
+                mod.name = result.displayName;
+                name.firstChild.textContent = mod.name;
+            } else {
+                status.textContent = "Couldn't rename " + mod.name + ": " + result.error;
+            }
+            close();
+        });
+    }
+    btn.addEventListener("click", function() {
+        if (box) {
+            save();
+            return;
+        }
+        box = document.createElement("input");
+        box.className = "rename-box";
+        box.value = mod.name || "";
+        box.maxLength = 100;
+        box.addEventListener("keydown", function(event) {
+            if (event.key === "Enter") save();
+            else if (event.key === "Escape") close();
+        });
+        name.appendChild(box);
+        box.focus();
+        box.select();
+        btn.textContent = "Save";
+    });
+    return btn;
+}
+
 function setup() {
     pywebview.api.load().then(function(result) {
         var status = document.getElementById("status");
@@ -705,6 +781,7 @@ function setup() {
         }
         var list = document.getElementById("modsList");
         mods.forEach(function(mod) {
+            if (mod.displayName) mod.name = mod.displayName;  // the name the user gave it in Rose
             var card = document.createElement("div");
             card.className = "mod-row";
 
@@ -756,6 +833,7 @@ function setup() {
                 });
                 actions.appendChild(btn);
             }
+            actions.appendChild(renameButton(name, mod));
             actions.appendChild(deleteButton(card, mod));
             row.appendChild(actions);
 

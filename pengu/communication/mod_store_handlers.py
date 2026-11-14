@@ -58,6 +58,7 @@ class ModStoreHandlersMixin:
             "mod-store-fix": self._handle_mod_store_fix,
             "mod-store-open": self._handle_mod_store_open,
             "mod-store-delete": self._handle_mod_store_delete,
+            "mod-store-rename": self._handle_mod_store_rename,
         }
         handler = routes.get(payload_type)
         if handler is None:
@@ -343,6 +344,28 @@ class ModStoreHandlersMixin:
             log.warning("mod-store-delete failed: %s", e)
             self._send_mod_store_response(payload, {"type": "mod-store-delete-response", "success": False, "error": str(e)})
 
+    def _handle_mod_store_rename(self, payload: dict) -> None:
+        """Rename one mod installed from the store (the Installed list's Rename button): the name Rose shows,
+        there and in its own mod lists. Only its manifest entry changes, as with Rose's own rename."""
+        try:
+            identity = str(payload.get("identity") or "")
+            mod = next((m for m, _ in self._store_mods() if m.identity == identity), None)
+            if mod is None:
+                raise RuntimeError("This mod is no longer installed")
+            new_name = str(payload.get("newName") or "")
+            if mod.kind == self.mod_storage.CATEGORY_SKINS:
+                champion_id = get_champion_id_from_skin_id(mod.storage_id)
+                display_name = self.mod_storage.set_champion_mod_display_name(champion_id, new_name, relative_path=mod.identity)
+                # a skin mod that is selected right now shows its new name too
+                self._sync_selected_custom_mod_display_name(champion_id, mod.identity, mod.name, display_name)
+            else:
+                display_name = self.mod_storage.set_category_mod_display_name(mod.kind, mod.name, new_name)
+            log.info("Renamed store mod %s to %s", mod.name, display_name)
+            self._send_mod_store_response(payload, {"type": "mod-store-rename-response", "success": True, "displayName": display_name})
+        except Exception as e:
+            log.warning("mod-store-rename failed: %s", e)
+            self._send_mod_store_response(payload, {"type": "mod-store-rename-response", "success": False, "error": str(e)})
+
     def _handle_mod_store_skins(self, payload: dict) -> None:
         """List available skins from the mod store."""
         from lcu.core.client import LCU
@@ -403,6 +426,7 @@ class ModStoreHandlersMixin:
                     "inLtkManager": bool(mod.ltk_id),
                     "identity": mod.identity,
                     "kind": mod.kind,
+                    "displayName": mod.display_name or "",  # the name the user gave it in Rose; "" when none
                     "image": self._store_thumbnail(mod),
                 })
             self._send_mod_store_response(payload, {"type": "mod-store-installed-response", "success": True, "mods": mods})

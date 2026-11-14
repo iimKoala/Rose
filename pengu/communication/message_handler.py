@@ -98,6 +98,7 @@ BACKGROUND_MESSAGE_TYPES = frozenset({
     "mod-store-fix",
     "mod-store-open",
     "mod-store-delete",
+    "mod-store-rename",
 })
 
 
