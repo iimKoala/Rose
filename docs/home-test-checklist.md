@@ -135,6 +135,16 @@ Restart Rose. Start any game (Practice Tool is fine; a real Summoner's Rift game
 A screenshot of your scoreboard with the board placed would let the first place be right for everyone with
 your screen and HUD scale. Design: `docs/in-game-gold-board.md`.
 
+## 11. Mod store: Fix on a mod with loose files, and Rename (Nov 13, evening)
+- **Fix.** Mod store > Installed > Noxus Rift: Original > **Fix**: "Fixed 65 problem(s): works with this
+  patch" (this needs no restart of Rose). A Fix that repairs nothing now says "Couldn't repair it (the reason
+  is in Rose's log)" instead of showing the same line again.
+- **Rename** (restart Rose first, then open the store again). Each card has **Rename** between Open page and
+  Delete: it opens a text box under the name; Enter or Save keeps the new name, Esc cancels. Only the name
+  Rose shows changes (on this page and in Rose's own mod lists in the client), never the mod's file. A mod you
+  already renamed in Rose ("Night", "Day") shows that name here. Updating a renamed mod from the store
+  installs a new copy, which starts with the store's name again.
+
 If anything goes wrong: tray > Open Logs folder. The account window's log is `account_window_*.log`;
 the store's is `mod_store_*.log` (never contains the signed download links). LTK Manager's crash reports are in
 `%APPDATA%\dev.leaguetoolkit.manager\incidents`.
