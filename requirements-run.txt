@@ -11,8 +11,6 @@ Pillow==10.4.0
 pystray==0.19.5
 xxhash==4.0.1
 zstandard==0.25.0
-customtkinter==6.0.0
-darkdetect==0.8.0
 packaging==26.3
 pywebview==6.2.1
 pythonnet==3.2.1

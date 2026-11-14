@@ -277,13 +277,6 @@ class AccountManager:
             account.login_error = error
             self._save_accounts()
 
-    def get_account_count(self) -> int:
-        """Get the number of stored accounts"""
-        with self._lock:
-            self._reload_if_changed()
-            return len(self.accounts)
-
-
 
 # Global instance
 _account_manager = None
