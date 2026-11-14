@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""The players of the game that is starting, for the in-game stats panel (main/stats_panel.py, Ctrl+X).
+
+The League client itself knows, the moment a game starts, who plays which champion in which role, and each
+player's solo queue rank, LP, wins and highest tier of the season: that is saved first. It gives the losses
+of the user's own account only (checked in a real game, Nov 14: 0 for the nine others), so deeplol.gg then
+adds the other players' losses, and their peak LP and ladder position (main/deeplol.py); the user's own
+account is never sent anywhere. Saved to state/build_guide/player_stats.json, which the strip's program reads.
+Design: docs/player-stats-panel.md.
+"""
+
+import json
+import os
+import time
+from concurrent.futures import ThreadPoolExecutor
+from typing import Callable, Optional
+
+from main.game_build import guide_dir
+
+LANES = ("TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY")  # the scoreboard's order, as the client names the roles
+STATS_FILE = "player_stats.json"
+SESSION_TRIES, SESSION_WAIT_S = 10, 3.0  # the client can need a moment to list both teams
+
+
+def solo_queue(ranked) -> dict:
+    """Rank, LP, wins, losses and the season's highest tier in solo queue, from the client's ranked stats"""
+    queues = ranked.get("queues") if isinstance(ranked, dict) else None
+    solo = next((queue for queue in queues or [] if isinstance(queue, dict) and queue.get("queueType") == "RANKED_SOLO_5x5"), None) or {}
+    clean = lambda word: "" if word in (None, "NA", "NONE") else str(word)  # the client's words for "none"
+    return {"tier": clean(solo.get("tier")), "division": clean(solo.get("division")), "lp": int(solo.get("leaguePoints") or 0),
+            "wins": int(solo.get("wins") or 0), "losses": int(solo.get("losses") or 0),
+            "peakTier": clean(solo.get("highestTier")), "peakDivision": clean(solo.get("highestDivision"))}
+
+
+def in_role_order(team: list) -> list:
+    """The team from top to support when each of the five roles has one player; else as the client lists it"""
+    if sorted(player["position"] for player in team) != sorted(LANES):
+        return team
+    return sorted(team, key=lambda player: LANES.index(player["position"]))
+
+
+def read_players(lcu) -> Optional[dict]:
+    """{"gameId", "region", "teams": [my team, the other team]} from the client, each team in role order and
+    each player with champion, name, level and solo queue numbers; None when the client lists no players."""
+    game = (lcu.get("/lol-gameflow/v1/session") or {}).get("gameData") or {}
+    sides = [game.get("teamOne") or [], game.get("teamTwo") or []]
+    if not any(sides):
+        return None
+    me = (lcu.get("/lol-summoner/v1/current-summoner") or {}).get("puuid")
+    champions = {int(c["id"]): str(c.get("name") or "") for c in lcu.get("/lol-game-data/assets/v1/champion-summary.json") or []
+                 if isinstance(c, dict) and c.get("id") is not None}
+    teams = []
+    for side in sides:
+        team = []
+        for listed in side:
+            if not isinstance(listed, dict):
+                continue
+            puuid = listed.get("puuid") or ""
+            who = (lcu.get(f"/lol-summoner/v2/summoners/puuid/{puuid}") or {}) if puuid else {}
+            ranked = (lcu.get(f"/lol-ranked/v1/ranked-stats/{puuid}") or {}) if puuid else {}
+            team.append({"position": str(listed.get("selectedPosition") or "").upper(),
+                         "champion": champions.get(int(listed.get("championId") or 0), ""),
+                         "name": str(who.get("gameName") or listed.get("summonerName") or ""), "tag": str(who.get("tagLine") or ""),
+                         "level": int(who.get("summonerLevel") or 0), "me": bool(puuid) and puuid == me,
+                         "ladderRank": 0, "ladderPercent": None, "peakLp": 0, **solo_queue(ranked)})
+            # The client tells the losses of the user's own account only: without them there is no win rate
+            team[-1]["lossesKnown"] = team[-1]["me"] or team[-1]["losses"] > 0
+        teams.append(in_role_order(team))
+    if any(player["me"] for player in teams[1]):
+        teams.reverse()  # my team first
+    region = (lcu.get("/riotclient/region-locale") or {}).get("region") or ""
+    return {"gameId": game.get("gameId"), "region": str(region), "teams": teams}
+
+
+def add_extras(stats: dict, lookup: Callable) -> int:
+    """Ask *lookup(name, tag, region)* (deeplol) about every player but the user, a few at a time, and add what
+    it knows; returns how many players it knew. A player it doesn't know keeps the client's numbers."""
+    others = [player for team in stats["teams"] for player in team if not player["me"] and player["name"] and player["tag"]]
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        answers = list(pool.map(lambda player: lookup(player["name"], player["tag"], stats["region"]), others))
+    for player, extras in zip(others, answers):
+        if extras:
+            player.update(ladderRank=extras["ladderRank"], ladderPercent=extras["ladderPercent"], peakLp=extras["peakLp"],
+                          peakTier=extras["peakTier"] or player["peakTier"])
+            if extras["wins"] + extras["losses"] > 0:
+                player.update(wins=extras["wins"], losses=extras["losses"], lossesKnown=True)
+            if extras["peakTier"]:
+                player["peakDivision"] = ""  # deeplol's peak is a tier and its LP
+    return sum(1 for extras in answers if extras)
+
+
+def save(stats: dict) -> None:
+    """Write the stats for the strip's program, whole or not at all (it may be reading at this moment)"""
+    folder = guide_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    partial = folder / (STATS_FILE + ".part")
+    partial.write_text(json.dumps(dict(stats, savedAt=time.time())), encoding="utf-8")
+    os.replace(partial, folder / STATS_FILE)
+
+
+def load() -> Optional[dict]:
+    """The saved stats, or None when there are none (or they can't be read)"""
+    try:
+        stats = json.loads((guide_dir() / STATS_FILE).read_text(encoding="utf-8"))
+        return stats if isinstance(stats.get("teams"), list) else None
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def collect(lcu, log, lookup: Optional[Callable] = None, wait: Callable = time.sleep) -> bool:
+    """Save the stats of the game that is starting: the client's at once, then deeplol's extras. Run in a
+    thread of its own when a game starts; False when the client never listed the players."""
+    try:
+        (guide_dir() / STATS_FILE).unlink(missing_ok=True)  # the last game's players are not this game's
+    except OSError:
+        pass
+    stats = None
+    for _ in range(SESSION_TRIES):
+        stats = read_players(lcu)
+        if stats is not None:
+            break
+        wait(SESSION_WAIT_S)
+    if stats is None:
+        log.info("[STATS] The League client listed no players for this game")
+        return False
+    save(stats)
+    players = sum(len(team) for team in stats["teams"])
+    log.info(f"[STATS] Saved rank and win rate of {players} player(s) from the League client")
+    if lookup is None:
+        from main import deeplol
+        session = deeplol.new_session()
+        lookup = lambda name, tag, region: deeplol.player_extras(session, name, tag, region)
+    known = add_extras(stats, lookup)
+    if known:
+        save(stats)
+    log.info(f"[STATS] deeplol added the season's record and peak for {known} player(s)")
+    return True

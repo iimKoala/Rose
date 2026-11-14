@@ -10,6 +10,7 @@ Design: docs/in-game-build-guide.md.
 import json
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Optional
@@ -126,6 +127,17 @@ def end_running_overlays() -> int:
     return ended
 
 
+def _save_player_stats(lcu) -> None:
+    """The players' rank and win rate for the Ctrl+X panel (main/player_stats.py). In a thread of its own:
+    asking deeplol about nine players takes a second or more, and the game's start must not wait for it."""
+    try:
+        from main import player_stats
+
+        player_stats.collect(lcu, log)
+    except Exception as e:
+        log.info(f"[STATS] Could not save the players' stats ({type(e).__name__}: {e})")
+
+
 def start_overlay(lcu=None) -> bool:
     """Start the strip's program (the build guide and the gold board) for the game that is starting, in place
     of any that still runs; it ends by itself when the game has gone. False when there is neither a fresh
@@ -148,4 +160,6 @@ def start_overlay(lcu=None) -> bool:
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
     log.info("[GUIDE] Started the in-game build guide and gold board")
+    if lcu is not None:
+        threading.Thread(target=_save_player_stats, args=(lcu,), daemon=True, name="PlayerStats").start()
     return True

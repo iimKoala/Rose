@@ -146,6 +146,18 @@ your screen and HUD scale. Design: `docs/in-game-gold-board.md`.
   already renamed in Rose ("Night", "Day") shows that name here. Updating a renamed mod from the store
   installs a new copy, which starts with the store's name again.
 
+## 12. Player stats panel, Ctrl+X (new, Nov 14; never run in a real game yet)
+Restart Rose, then play a game (a ranked or normal game shows the most; Practice Tool has no opponents).
+1. In the game, tap **Ctrl+X**: a panel opens over the top of the screen with your team on the left and the
+   enemy team on the right, top to support: champion, name, rank and LP, the season's win rate and games,
+   the peak. Tap Ctrl+X again: it closes. Hold Ctrl+X instead: it shows only while you hold.
+2. Your own row has your full record. The others' win rates come from deeplol and appear a few seconds
+   after the game starts; a player deeplol doesn't know shows only "N wins".
+3. Clicks go through it to the game, and it hides when you alt-tab away.
+Rose's log has `[STATS] Saved rank and win rate of 10 player(s) from the League client` and
+`[STATS] deeplol added the season's record and peak for N player(s)`. Your own account is never sent to
+deeplol. Design: `docs/player-stats-panel.md`.
+
 If anything goes wrong: tray > Open Logs folder. The account window's log is `account_window_*.log`;
 the store's is `mod_store_*.log` (never contains the signed download links). LTK Manager's crash reports are in
 `%APPDATA%\dev.leaguetoolkit.manager\incidents`.

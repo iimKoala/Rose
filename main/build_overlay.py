@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """The in-game build guide's strip: the next item of the build and its components, over the game.
-The same program draws the gold board over the scoreboard while Tab is held (main/gold_board.py).
+The same program draws the gold board over the scoreboard while Tab is held (main/gold_board.py) and the
+player stats panel on Ctrl+X (main/stats_panel.py).
 
 A small program of its own, started by Rose when a game starts (main/game_build.py saved the build before).
 It asks the game's own local "Live Client Data" address once a second for the player's gold and items, and
@@ -27,6 +28,7 @@ from main.build_guide import COMPONENTS_SHOWN, next_step
 from main.game_build import guide_dir, load_game_build, load_item_prices
 from main.gold_board import GoldBoard
 from main.gold_compare import lane_gold
+from main.stats_panel import StatsPanel
 
 GAME_API = "https://127.0.0.1:2999/liveclientdata/allgamedata"  # Riot's documented local address of a running game
 TARGET, PART, PAD = 44, 34, 6  # icon sizes and spacing, in pixels
@@ -90,6 +92,7 @@ class Strip:
         self.canvas.bind("<ButtonRelease-1>", lambda e: self._save_place())
         self.images = {}
         self.board = GoldBoard(self.root, board_always) if self.prices else None
+        self.stats_panel = StatsPanel(self.root)
         threading.Thread(target=self._watch_game, daemon=True).start()
         self.root.after(100, self._tick)
 
@@ -206,6 +209,7 @@ class Strip:
                 self.root.withdraw()  # no answer from the game yet, or every item is bought
         if self.board:
             self.board.tick(self.gold)
+        self.stats_panel.tick()
 
 
 def main() -> int:
