@@ -40,11 +40,30 @@ def in_role_order(team: list) -> list:
     return sorted(team, key=lambda player: LANES.index(player["position"]))
 
 
+def with_unlisted(game: dict) -> list:
+    """The client's two teams, with a player it names only among the champion picks put on the shorter team,
+    in that team's one open role (a real ranked game listed four players on one team, Nov 14). With teams of
+    the same size there is no telling whose player it is, so it stays out."""
+    sides = [list(game.get("teamOne") or []), list(game.get("teamTwo") or [])]
+    listed = {player.get("puuid") for side in sides for player in side if isinstance(player, dict)}
+    for pick in game.get("playerChampionSelections") or []:
+        puuid = pick.get("puuid") if isinstance(pick, dict) else None
+        if not puuid or puuid in listed or len(sides[0]) == len(sides[1]):
+            continue
+        side = min(sides, key=len)
+        taken = {str(player.get("selectedPosition") or "").upper() for player in side if isinstance(player, dict)}
+        open_roles = [lane for lane in LANES if lane not in taken]
+        side.append({"puuid": puuid, "championId": pick.get("championId"),
+                     "selectedPosition": open_roles[0] if len(open_roles) == 1 else ""})
+        listed.add(puuid)
+    return sides
+
+
 def read_players(lcu) -> Optional[dict]:
     """{"gameId", "region", "teams": [my team, the other team]} from the client, each team in role order and
     each player with champion, name, level and solo queue numbers; None when the client lists no players."""
     game = (lcu.get("/lol-gameflow/v1/session") or {}).get("gameData") or {}
-    sides = [game.get("teamOne") or [], game.get("teamTwo") or []]
+    sides = with_unlisted(game)
     if not any(sides):
         return None
     me = (lcu.get("/lol-summoner/v1/current-summoner") or {}).get("puuid")
