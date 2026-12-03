@@ -62,7 +62,9 @@ python scripts/build_driver.py
 
 This compiles `RTCore64_hook.c` using MSVC and outputs `injection/drivers/RTCore64.sys`.
 
-**Build all variants (optional):**
+**Automatic PE entry point patching:** The build script automatically patches the PE header to skip any leading bytes before `DriverEntry`. This fixes the common issue where MSVC places `inc eax` or other padding at the start of the `.text` section.
+
+**Build all variants (optional):
 ```bash
 python scripts/build_driver.py --all
 ```
