@@ -22,7 +22,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE_DIR = ROOT / "injection" / "drivers"
+SOURCE_DIR = ROOT / "native" / "drivers"
 DRIVERS_DIR = ROOT / "injection" / "drivers"
 
 # Driver configurations
@@ -129,7 +129,10 @@ def build_driver(driver_type: str = "rtkernel") -> int:
 
         if result.returncode != 0:
             print(f"[ERROR] Build failed for {driver_type}:")
-            print(result.stderr)
+            if result.stdout:
+                print("STDOUT:", result.stdout)
+            if result.stderr:
+                print("STDERR:", result.stderr)
             return 1
 
         if output_file.exists():
