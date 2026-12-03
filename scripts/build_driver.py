@@ -15,6 +15,7 @@ import argparse
 import hashlib
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -34,6 +35,7 @@ DRIVER_CONFIGS = {
         "libs": "kernel32.lib ucrt.lib",
         "entry": "/ENTRY:DriverEntry",
         "subsystem": "/SUBSYSTEM:NATIVE",
+        "driver": "/DRIVER",
     },
     "capcom": {
         "source": "Capcom_hook.c",
@@ -144,7 +146,7 @@ def build_driver(driver_type: str = "rtkernel") -> int:
             f'cl /E {config["source"]} > "{source_file.parent}/preprocessed.txt"\r\n',
             f'cl {config["flags"]} /Fo"{obj_file}" {config["source"]} || exit /b 1\r\n',
             f'copy /Y "{obj_file}" "{source_file.parent}/RTCore64_hook_debug.obj" >nul 2>&1\r\n',
-            f'link {config.get("entry", "")} {config.get("subsystem", "")} /OUT:"{output_file}" "{obj_file}" {config["libs"]} || exit /b 1\r\n',
+            f'link {config.get("entry", "")} {config.get("subsystem", "")} {config.get("driver", "")} /OUT:"{output_file}" "{obj_file}" {config["libs"]} || exit /b 1\r\n',
             'del *.obj >nul 2>&1\r\n',
         ]
 
@@ -165,6 +167,12 @@ def build_driver(driver_type: str = "rtkernel") -> int:
             return 1
 
         if output_file.exists():
+            # Patch the PE entry point to point to the actual DriverEntry function
+            if patch_entry_point(output_file):
+                print(f"  [OK] Entry point patched for {driver_type}")
+            else:
+                print(f"  [WARN] Could not patch entry point for {driver_type}")
+            
             # Calculate hash for version tracking
             with open(output_file, "rb") as f:
                 file_hash = hashlib.sha256(f.read()).hexdigest()[:16]
@@ -173,6 +181,72 @@ def build_driver(driver_type: str = "rtkernel") -> int:
         else:
             print(f"[ERROR] Output file not found: {output_file}")
             return 1
+
+
+def patch_entry_point(sys_path: Path) -> bool:
+    """
+    Patch the PE entry point to skip any leading bytes before DriverEntry.
+
+    The MSVC linker may place padding or a thunk at the start of the .text
+    section. This function finds the first valid x64 function prologue
+    (push rbx / sub rsp, imm8) and updates the entry point RVA to point
+    there instead.
+    """
+    with open(sys_path, "rb") as f:
+        data = bytearray(f.read())
+
+    # Read DOS header
+    e_lfanew = struct.unpack_from("<I", data, 60)[0]
+    if e_lfanew == 0 or data[e_lfanew:e_lfanew+4] != b"PE\x00\x00":
+        return False
+
+    # Read COFF header
+    coff_offset = e_lfanew + 4
+    num_sections = struct.unpack_from("<H", data, coff_offset + 2)[0]
+    opt_header_size = struct.unpack_from("<H", data, coff_offset + 16)[0]
+
+    # Read section headers
+    section_headers_offset = e_lfanew + 24 + opt_header_size
+    text_section = None
+    for i in range(num_sections):
+        sec_off = section_headers_offset + i * 40
+        name = data[sec_off:sec_off+8].rstrip(b"\x00").decode("ascii", errors="replace")
+        if name == ".text":
+            text_section = sec_off
+            break
+
+    if text_section is None:
+        return False
+
+    text_va = struct.unpack_from("<I", data, text_section + 12)[0]
+
+    # Search for x64 function prologue: push rbx (0x53) followed by sub rsp (0x48 0x83 0xec)
+    # We look in the .text section for the pattern
+    text_raw_offset = struct.unpack_from("<I", data, text_section + 20)[0]
+    text_raw_size = struct.unpack_from("<I", data, text_section + 16)[0]
+
+    prologue_offset = None
+    for offset in range(text_raw_size - 3):
+        if data[text_raw_offset + offset] == 0x53:  # push rbx
+            if data[text_raw_offset + offset + 1] == 0x48 and \
+               data[text_raw_offset + offset + 2] == 0x83 and \
+               data[text_raw_offset + offset + 3] == 0xec:
+                prologue_offset = offset
+                break
+
+    if prologue_offset is None:
+        return False
+
+    # Update the entry point RVA in the optional header
+    entry_rva = text_va + prologue_offset
+    opt_header_offset = e_lfanew + 24
+    struct.pack_into("<I", data, opt_header_offset + 16, entry_rva)
+
+    with open(sys_path, "wb") as f:
+        f.write(data)
+
+    print(f"  [PATCH] Entry point patched to VA {hex(entry_rva)} (offset {prologue_offset} in .text)")
+    return True
 
 
 def clean_builds():

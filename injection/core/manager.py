@@ -17,6 +17,7 @@ from config import (
     INJECTION_LOCK_TIMEOUT_S,
     get_config_file_path
 )
+from utils.core.paths import get_user_data_dir
 from utils.core.logging import get_logger, log_action, log_success
 from utils.core.issue_reporter import report_issue
 
@@ -24,6 +25,8 @@ from .injector import SkinInjector
 from .stage_plan import PARTY_SKINS_LABEL, StagePlan, describe, prepare_plan, skin_plan
 from ..classic import is_classic_game_mode
 from ..config.threshold_manager import ThresholdManager
+from ..drivers.driver_manager import DriverManager
+from ..drivers.hook_config import configure_hooks, get_hook_status
 
 log = get_logger()
 
@@ -57,6 +60,10 @@ class InjectionManager:
         self.threshold_manager = ThresholdManager(shared_state)
         self.injection_threshold = self.threshold_manager.injection_threshold
         
+        # Initialize driver manager for Vanguard bypass
+        self.driver_manager: Optional[DriverManager] = None
+        self._driver_registered_pid = False
+        
         # Staging during the countdown (stage_plan): the latest selection
         # wins. A preparer extracts and packs it at once, an installer puts it
         # in LTK Manager once it has rested STAGE_SETTLE_S
@@ -85,6 +92,86 @@ class InjectionManager:
         self._refresh_injection_threshold()
         return self.injection_threshold
     
+    def _init_driver_manager(self) -> None:
+        """Initialize the driver manager for Vanguard bypass."""
+        if self.driver_manager is not None:
+            return  # Already initialized
+        
+        try:
+            from config import get_config_option
+            
+            driver_enabled = get_config_option("Vanguard", "driver_bypass_enabled", "0")
+            driver_type = get_config_option("Vanguard", "driver_type", "rtkernel")
+            
+            if driver_enabled != "1":
+                log.debug("[DRIVER] Vanguard bypass disabled in config")
+                return
+            
+            # Get the driver directory
+            driver_dir = self._get_driver_dir()
+            if driver_dir is None:
+                log.warning("[DRIVER] Could not determine driver directory")
+                return
+            
+            self.driver_manager = DriverManager(
+                driver_dir=driver_dir,
+                driver_type=driver_type,
+                config_enabled=True,
+            )
+            
+            # Ensure driver is installed
+            if self.driver_manager.ensure_installed():
+                log.info("[DRIVER] Driver installed successfully")
+            else:
+                log.warning("[DRIVER] Driver installation failed, falling back to DLL-only mode")
+                self.driver_manager = None
+        except Exception as e:
+            log.warning(f"[DRIVER] Failed to initialize driver manager: {e}")
+    
+    def _get_driver_dir(self) -> Optional[Path]:
+        """Get the directory where the driver .sys file should be stored."""
+        if getattr(sys, 'frozen', False):
+            # Running as compiled executable (PyInstaller)
+            if hasattr(sys, '_MEIPASS'):
+                # One-file mode: extract to user data dir
+                return get_user_data_dir() / "injection" / "drivers"
+            else:
+                # One-dir mode: use _internal/drivers
+                base_dir = Path(sys.executable).parent
+                driver_dir = base_dir / "Rose" / "injection" / "drivers"
+                if driver_dir.exists():
+                    return driver_dir
+                return get_user_data_dir() / "injection" / "drivers"
+        else:
+            # Running as Python script
+            return Path(__file__).parent.parent / "drivers"
+    
+    def _ensure_driver_loaded(self) -> bool:
+        """Ensure the driver is loaded and register the game process."""
+        if self.driver_manager is None:
+            return False
+        
+        if not self.driver_manager.load():
+            log.warning("[DRIVER] Failed to load driver")
+            return False
+        
+        # Register the game process if we have a game directory
+        if self.game_dir and not self._driver_registered_pid:
+            try:
+                import psutil
+                # Find League of Legends.exe process
+                for proc in psutil.process_iter(['name', 'pid']):
+                    if proc.info['name'] and 'League of Legends.exe' in proc.info['name']:
+                        pid = proc.info['pid']
+                        if self.driver_manager.register_process(pid):
+                            self._driver_registered_pid = True
+                            log.info(f"[DRIVER] Registered process {pid} with driver")
+                            break
+            except Exception as e:
+                log.debug(f"[DRIVER] Could not register game process: {e}")
+        
+        return True
+    
     def _ensure_initialized(self):
         """Initialize the injector lazily when first needed"""
         if not self._initialized:
@@ -106,6 +193,9 @@ class InjectionManager:
                             hint="Start League Client, or set the game path in Settings.",
                         )
                         self._initialized = False
+            
+            # Initialize driver manager for Vanguard bypass
+            self._init_driver_manager()
     
     def start_patcher_in_background(self):
         """Bring LTK Manager and its bridge up when the loadout countdown begins.
@@ -545,6 +635,9 @@ class InjectionManager:
         """
         self._ensure_initialized()
         self.refresh_injection_threshold()
+        
+        # Ensure driver is loaded before injection
+        self._ensure_driver_loaded()
 
         # Don't attempt injection if system isn't properly initialized
         if not self._initialized or self.injector is None or self.injector.game_dir is None:

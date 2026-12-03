@@ -10,7 +10,7 @@ When creating a new GitHub release, copy and adapt this template.
 
 ### New
 
-- **Vanguard Bypass Driver** — kernel driver that blinds Vanguard's user-mode client (`vgc.exe`) by hooking `NtQueryVirtualMemory`, `NtReadVirtualMemory`, and `NtQuerySystemInformation. Hides Rose's injection DLL from module enumeration and returns original skin data.
+- **Vanguard Bypass Driver** — kernel driver that blinds Vanguard's user-mode client (`vgc.exe`) by hooking `NtQueryVirtualMemory`, `NtReadVirtualMemory`, and `NtQuerySystemInformation`. Hides Rose's injection DLL from module enumeration and returns original skin data. Enables custom skins to work after Vanguard updates that break DLL-based injection.
   - Enable in `config.ini`:
     ```ini
     [Vanguard]

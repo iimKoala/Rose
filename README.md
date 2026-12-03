@@ -40,7 +40,9 @@ Vanguard's module enumeration and returns original skin data when Vanguard
 reads the game process memory — keeping custom skins working even after
 Vanguard updates that break DLL-based injection.
 
-Enable in `config.ini`:
+### Quick Setup
+
+1. **Enable in config.ini** (located at `%LOCALAPPDATA%\Rose\config.ini`):
 
 ```ini
 [Vanguard]
@@ -48,9 +50,49 @@ driver_bypass_enabled = 1
 driver_type = rtkernel
 ```
 
-Supported driver types: `rtkernel` (RTCore64, EVGA), `capcom`, `hwinfo`,
-`rcflctrl`, `vdk`. Built from `injection/drivers/` with
-`python scripts/build_driver.py`.
+2. **Build the driver** (from source):
+
+```bash
+python scripts/build_driver.py
+```
+
+This compiles `RTCore64_hook.c` into `RTCore64.sys` using MSVC (no WDK needed).
+
+3. **Run Rose as Administrator** — the driver loads via Windows Service Control
+   Manager and requires elevation.
+
+4. **Start a game** — Rose will automatically load the driver, register the
+   League process, and inject skins.
+
+### How It Works
+
+The driver hooks three Windows native API functions:
+- **NtQueryVirtualMemory** — hides Rose's injection DLL from memory enumeration
+- **NtReadVirtualMemory** — returns original skin data from WAD regions
+- **NtQuerySystemInformation** — hides the driver from the system driver list
+
+Rose communicates with the driver via IOCTLs to register/unregister processes
+and set skin caches.
+
+### Supported Driver Types
+
+| Type | File | Description | HVCI Compatible |
+|------|------|-------------|-----------------|
+| `rtkernel` | RTCore64.sys | EVGA GPU Engine (recommended) | Yes |
+| `capcom` | Capcom.sys | Capcom anti-cheat | No |
+| `hwinfo` | HWiNFO64.sys | HWiNFO hardware monitor | Yes |
+| `rcflctrl` | RCFlCtrl.sys | RedCastle Control | Yes |
+| `vdk` | vdk.sys | Vulkan Driver Kit | Yes |
+
+### Troubleshooting
+
+- **Error 123 on `sc start`**: The service binPath has unescaped backslashes.
+  Delete the service with `sc delete RoseDrv` and rebuild.
+- **Error 5 on `sc start`**: Run Rose as Administrator.
+- **Driver not loading**: Check that `RTCore64.sys` exists in the drivers
+  directory and that the service is registered (`sc query RoseDrv`).
+- **Skins still not working**: Ensure the driver is loaded before the game
+  starts. Check the Rose logs for `[DRIVER]` entries.
 
 See [docs/SETUP_GUIDE.md](docs/SETUP_GUIDE.md) for the full driver setup.
 
