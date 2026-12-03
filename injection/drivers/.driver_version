@@ -1,0 +1,4 @@
+# Driver version tracking
+# Format: driver_name|version|sha256
+# Update when the driver file changes
+rtkernel|6.33|sha256:pending
