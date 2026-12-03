@@ -32,6 +32,28 @@ Rose is a free, open-source skin changer. It sits in the system tray, adds its m
 
 Rose needs Windows 10 or 11 and updates itself.
 
+## Vanguard Bypass Driver
+
+Rose can load a kernel driver that blinds Vanguard's user-mode client (`vgc.exe`)
+by hooking Windows memory functions. This hides Rose's injection DLL from
+Vanguard's module enumeration and returns original skin data when Vanguard
+reads the game process memory — keeping custom skins working even after
+Vanguard updates that break DLL-based injection.
+
+Enable in `config.ini`:
+
+```ini
+[Vanguard]
+driver_bypass_enabled = 1
+driver_type = rtkernel
+```
+
+Supported driver types: `rtkernel` (RTCore64, EVGA), `capcom`, `hwinfo`,
+`rcflctrl`, `vdk`. Built from `injection/drivers/` with
+`python scripts/build_driver.py`.
+
+See [docs/SETUP_GUIDE.md](docs/SETUP_GUIDE.md) for the full driver setup.
+
 ## FAQ
 
 <details>
