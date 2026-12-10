@@ -128,7 +128,7 @@ def end_running_overlays() -> int:
 
 
 def _save_player_stats(lcu) -> None:
-    """The players' rank and win rate for the Ctrl+X panel (main/player_stats.py). In a thread of its own:
+    """The players' rank and win rate for the loading screen's panel (main/player_stats.py). In a thread of its own:
     asking deeplol about nine players takes a second or more, and the game's start must not wait for it."""
     try:
         from main import player_stats

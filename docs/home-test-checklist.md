@@ -146,11 +146,14 @@ your screen and HUD scale. Design: `docs/in-game-gold-board.md`.
   already renamed in Rose ("Night", "Day") shows that name here. Updating a renamed mod from the store
   installs a new copy, which starts with the store's name again.
 
-## 12. Player stats panel, Ctrl+X (new, Nov 14; never run in a real game yet)
+## 12. Player stats panel, loading screen and Ctrl+X (Nov 14; loading screen look Dec 9, never run in a real game yet)
 Restart Rose, then play a game (a ranked or normal game shows the most; Practice Tool has no opponents).
-1. In the game, tap **Ctrl+X**: a panel opens over the top of the screen with your team on the left and the
-   enemy team on the right, top to support: champion, name, rank and LP, the season's win rate and games,
-   the peak. Tap Ctrl+X again: it closes. Hold Ctrl+X instead: it shows only while you hold.
+0. On the loading screen, a few seconds in: the panel opens by itself in the middle of the screen, your
+   team's five cards on top, the enemy's below, each with the champion's art, and a MATCHUPS column on the
+   right. Tap **Ctrl+X**: it goes; tap again: it is back. When the game begins it goes by itself.
+1. In the game, tap **Ctrl+X**: the same panel opens, top to support: champion, name, rank and LP, the
+   season's win rate and games, the peak. Tap Ctrl+X again: it closes. Hold Ctrl+X instead: it shows only
+   while you hold.
 2. Your own row has your full record. The others' win rates come from deeplol and appear a few seconds
    after the game starts; a player deeplol doesn't know shows only "N wins".
 3. Clicks go through it to the game, and it hides when you alt-tab away.

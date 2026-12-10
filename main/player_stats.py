@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""The players of the game that is starting, for the in-game stats panel (main/stats_panel.py, Ctrl+X).
+"""The players of the game that is starting, for the stats panel on the loading screen (main/stats_panel.py).
 
 The League client itself knows, the moment a game starts, who plays which champion in which role, and each
 player's solo queue rank, LP, wins and highest tier of the season: that is saved first. It gives the losses
@@ -20,6 +20,8 @@ from main.game_build import guide_dir
 
 LANES = ("TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY")  # the scoreboard's order, as the client names the roles
 STATS_FILE = "player_stats.json"
+ART_FOLDER = "champions"  # in the guide's folder: a champion's loading screen art ({id}.jpg) and square icon ({id}.png)
+ASSET_PREFIX = "/lol-game-data/assets/"  # pictures are only ever fetched from the client's game data
 RANKED_QUEUES = (420, 440)  # solo/duo and flex, in the client's match history
 SESSION_TRIES, SESSION_WAIT_S = 10, 3.0  # the client can need a moment to list both teams
 
@@ -139,6 +141,36 @@ def add_extras(stats: dict, lookup: Callable) -> int:
     return sum(1 for extras in answers if extras)
 
 
+def save_art(lcu, stats: dict) -> int:
+    """Save the loading screen art and the square icon of the game's champions for the panel's cards, from the
+    client's own game data (the base skin's); kept for the next games. Returns how many pictures were
+    fetched. A champion without its pictures gets a card without them."""
+    folder = guide_dir() / ART_FOLDER
+    folder.mkdir(parents=True, exist_ok=True)
+    fetched = 0
+    for champion_id in {player["championId"] for team in stats["teams"] for player in team if player["championId"]}:
+        wanted = {}
+        if not (folder / f"{champion_id}.png").exists():
+            wanted[f"{champion_id}.png"] = f"{ASSET_PREFIX}v1/champion-icons/{champion_id}.png"
+        if not (folder / f"{champion_id}.jpg").exists():
+            skins = (lcu.get(f"{ASSET_PREFIX}v1/champions/{champion_id}.json", timeout=5.0) or {}).get("skins") or []
+            skins = [skin for skin in skins if isinstance(skin, dict)]
+            base = next((skin for skin in skins if skin.get("isBase")), skins[0] if skins else {})
+            wanted[f"{champion_id}.jpg"] = str(base.get("loadScreenPath") or base.get("splashPath") or "")
+        for name, path in wanted.items():
+            if not path.startswith(ASSET_PREFIX):
+                continue
+            try:
+                response = lcu.s.get((lcu.base or "") + path, timeout=5.0)
+                if response.status_code == 200:
+                    (folder / (name + ".part")).write_bytes(response.content)
+                    os.replace(folder / (name + ".part"), folder / name)  # whole or not at all: it is never fetched again
+                    fetched += 1
+            except Exception:  # noqa: BLE001 - a missing picture is never worth failing the stats
+                pass
+    return fetched
+
+
 def save(stats: dict) -> None:
     """Write the stats for the strip's program, whole or not at all (it may be reading at this moment)"""
     folder = guide_dir()
@@ -176,6 +208,11 @@ def collect(lcu, log, lookup: Optional[Callable] = None, wait: Callable = time.s
     save(stats)
     players = sum(len(team) for team in stats["teams"])
     log.info(f"[STATS] Saved rank and win rate of {players} player(s) from the League client")
+    try:
+        if save_art(lcu, stats):
+            save(stats)  # again: the panel reads the file when it changes, and then draws the new pictures
+    except Exception as e:  # noqa: BLE001 - the cards are then drawn without their art
+        log.info(f"[STATS] Could not save the champions' pictures ({type(e).__name__})")
     if lookup is None:
         from main import deeplol
         session = deeplol.new_session()

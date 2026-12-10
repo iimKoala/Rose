@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """The in-game build guide's strip: the next item of the build and its components, over the game.
 The same program draws the gold board over the scoreboard while Tab is held (main/gold_board.py) and the
-player stats panel on Ctrl+X (main/stats_panel.py).
+player stats panel on the loading screen and on Ctrl+X (main/stats_panel.py).
 
 A small program of its own, started by Rose when a game starts (main/game_build.py saved the build before).
 It asks the game's own local "Live Client Data" address once a second for the player's gold and items, and
@@ -80,6 +80,7 @@ class Strip:
         self.stop_at = time.monotonic() + seconds if seconds else 0
         self.step, self.shown, self.running, self.grab = None, "nothing yet", True, (0, 0)
         self.gold = None  # the gold board's numbers
+        self.loading = False  # the game is on its loading screen: it was asked and has not answered yet
         self.cs_rate, self.cs = CsRate(), None  # the CS readout's text; None until the game answers
         self.cs_on, self.cs_key = not (guide_dir() / CS_OFF).exists(), False
         self.top = 0  # how far the icons are below the window's top: the readout's row, when it shows
@@ -177,6 +178,7 @@ class Strip:
                 game = None
                 note_error()
             now = time.monotonic()
+            self.loading = game is None and last_answer is None
             if game is not None:
                 last_answer = now
             elif (last_answer is None and now - started > WAIT_FOR_GAME_S) or (last_answer is not None and now - last_answer > GAME_GONE_S):
@@ -252,7 +254,7 @@ class Strip:
                 self.root.withdraw()  # no answer from the game yet, or every item is bought and the readout is off
         if self.board:
             self.board.tick(self.gold)
-        self.stats_panel.tick()
+        self.stats_panel.tick(self.loading)
 
 
 def main() -> int:

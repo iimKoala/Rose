@@ -1,4 +1,4 @@
-# Player stats panel, Ctrl+X in game (built Nov 14; never run in a real game yet)
+# Player stats panel, on the loading screen and Ctrl+X in game (built Nov 14; loading screen look Dec 9, not run in a real game yet)
 
 What the user asked for (their words, Nov 14): "the next feature is like porofessor. a hotkey thatll show
 stats of teamates and enemies in order of their position/role. shows their rank, winrate etc... i'd preferr
@@ -7,12 +7,16 @@ if it took the stats from deeplol na". Their choices when asked: stats from "Cli
 
 ## What it does
 
-Ctrl+X in a game shows a panel over the top of the screen: your team on the left, the enemy team on the
-right, each from top to support. For each player: champion, name, solo queue rank and LP (in the tier's
-colour), the season's win rate and games (green from 55%, red up to 45%), the season's peak, and the ladder
+The user, Dec 9: "change the ingame stat checker to something like blitz.gg's new loading screen stat
+checker". So the panel now shows by itself on the loading screen, in the middle of the screen, as soon as
+the stats are saved (a few seconds in), and goes when the game begins. Your team's five cards are the top
+row, the enemy's the bottom row, each from top to support, and a column on the right compares the two
+players of each lane. For each player: champion, name, solo queue rank and LP, the season's win rate and
+games (teal from 55%, red up to 45%), the win rate on the champion, the season's peak, and the ladder
 position for the players deeplol has one for (the top of the ladder).
 
-A tap on Ctrl+X opens it and the next tap closes it; holding the keys shows it only while they are held.
+Ctrl+X still works, on the loading screen (a tap puts the panel away, the next brings it back) and in the
+game: a tap opens it and the next tap closes it; holding the keys shows it only while they are held.
 It hides while another window is in front. Like the strip and the gold board it lets the mouse through and
 never takes the keyboard.
 
@@ -57,22 +61,42 @@ Checked in a real ranked game (Nov 14), field names only:
 
 ## The look (Nov 14: "Style same way as account switcher")
 
-A card a player, as the account window's cards (`main/account_web/style.css`): the same colours, the rank's
-emblem from `main/account_web/emblems`, the tier in gold in the Beaufort title font (loaded for this program
-only with `AddFontResourceEx`, nothing is installed), the LP with a thin gold bar (LP out of 100, full from
-Master up), role and level as small badges. The right side of a card has two records: SEASON, and the
-champion's name. A rate is teal from 55%, red to 45%, and plain for fewer than five games. The user's own
-card has a gold edge. The panel is 1016 x 468 at the top of the screen.
+The account window's colours, emblems and Beaufort title font (`main/account_web`; the font is read from its
+file, nothing is installed). Since Dec 9 a card is tall, as the loading screen's own (236 x 372): the
+champion's loading screen art on top, fading into the name, the rank's emblem with the tier in gold and a
+thin LP bar (LP out of 100, full from Master up), the peak, and two records side by side: SEASON, and the
+champion's name. A rate is teal from 55%, red to 45%, and plain for fewer than five games. The bar along a
+card's bottom edge is the season's wins (teal) and losses (red). Role and level are small badges on the
+art; a third badge marks FIRST TIME (no solo queue game on the champion this season) or ONE TRICK (20 games
+or more on it, and at least half the season's). The user's own card has a gold edge.
+
+The MATCHUPS column: a row a lane, the two champions' icons, each player's win rate on the champion (the
+season's, marked "season", while there is none on the champion) with the better one in its team's colour
+(only when both are over five games or more), a bar split by the two rates, and both ranks.
+
+The panel is 1598 x 854, drawn as one picture (`render` in `main/stats_panel.py`), and made smaller only
+for a screen it doesn't fit.
+
+**The pictures** come from the League client's own game data, never the web: the base skin's
+`loadScreenPath` from `/lol-game-data/assets/v1/champions/{id}.json` and `/lol-game-data/assets/v1/
+champion-icons/{id}.png`, saved once in `state/build_guide/champions` and kept for the next games. A
+champion without its pictures gets a card without them.
 
 ## How
 
 - `main/player_stats.py` (in Rose, started in a thread of its own by `game_build.start_overlay`): reads the
-  client, saves `state/build_guide/player_stats.json` at once, asks deeplol, saves again.
+  client, saves `state/build_guide/player_stats.json` at once, fetches the pictures it doesn't have yet
+  (`save_art`), asks deeplol, saves again.
 - `main/deeplol.py`: the three questions per player and what is taken from the answers.
 - `main/stats_panel.py` (in the strip's program): the window, the Ctrl+X tap/hold logic (`Hotkey`), the
   texts. It reads the saved file again when it changes, so deeplol's part appears without a key press.
-- Tests (scratch, no window, no network): the lookup with a fake client and a fake deeplol; the panel's keys,
-  texts and drawing.
+- **The loading screen** is the time the strip's program has asked the game's Live Client Data address and
+  never had an answer (`Strip.loading` in `main/build_overlay.py`). `Hotkey.follow_loading` opens the panel
+  once when the stats are there, and closes it at the game's first answer. A game already running when Rose
+  starts answers at once, so nothing opens by itself.
+- Tests (`test/test_stats_panel.py`, no window shown, no network): the picture for a game with every kind
+  of missing number, the badges and the better record of a lane, the loading screen opening and closing
+  the panel, and the pictures fetched once and from the game data only.
 - The panel is fully solid (Nov 14). Its window is "layered" so that clicks pass through it, and Windows
   draws a layered window only after `SetLayeredWindowAttributes`. Tk made that call itself while the panel
   had an `-alpha`; when the `-alpha` was removed the panel stopped appearing, in two games, until the call
@@ -80,7 +104,11 @@ card has a gold edge. The panel is 1016 x 468 at the top of the screen.
 
 ## Not checked, and risks
 
-- Never seen on screen in a game: the tests draw into a window that is never shown.
+- The loading screen look has never been seen in a game: the tests draw into a window that is never shown.
+  Not checked there: that the game does not answer before the loading screen ends (the panel would go
+  early), and that the loading screen is the game's own window (`RiotWindowClass`; the panel shows only
+  over that window).
+- The art is the base skin's, not the skin the player picked.
 - Ctrl+X while the game is in front also reaches the game; League has no default action on it.
 - ARAM and other modes without roles list the players in the client's order. Bots have no account and show
   as unranked.

@@ -89,7 +89,7 @@ client offer. Nothing reads or writes the game's memory.
 | 🧱 | **Build strip** | Between the minimap and the abilities: the next items of your build and their parts, lit when you have the gold. | [design](../docs/in-game-build-guide.md) |
 | 🌾 | **CS a minute** | A row of text above the build strip: your creep score per minute of game time. Ctrl+Shift+C turns it off and on. *New: not yet seen in a real game.* | [design](../docs/cs-per-minute.md) |
 | 💰 | **Gold board** | Hold Tab: for each lane, the difference in item gold between you and your lane opponent. | [design](../docs/in-game-gold-board.md) |
-| 📊 | **Player stats** | Ctrl+X: every player's rank, win rate and season peak, in lane order. Ranks come from the client, the rest from deeplol. Your own account is never sent there. | [design](../docs/player-stats-panel.md) |
+| 📊 | **Player stats** | On the loading screen (and Ctrl+X in game): a card a player with rank, win rate, win rate on the champion and season peak, in lane order, and each lane's matchup. Ranks come from the client, the rest from deeplol. Your own account is never sent there. | [design](../docs/player-stats-panel.md) |
 
 ### Under the hood
 
