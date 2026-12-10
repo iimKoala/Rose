@@ -20,7 +20,7 @@ from main.game_build import guide_dir
 
 LANES = ("TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY")  # the scoreboard's order, as the client names the roles
 STATS_FILE = "player_stats.json"
-ART_FOLDER = "champions"  # in the guide's folder: a champion's loading screen art ({id}.jpg) and square icon ({id}.png)
+ART_FOLDER = "champions"  # in the guide's folder: a skin's loading screen art ({skin id}.jpg), a champion's square icon ({id}.png)
 ASSET_PREFIX = "/lol-game-data/assets/"  # pictures are only ever fetched from the client's game data
 RANKED_QUEUES = (420, 440)  # solo/duo and flex, in the client's match history
 SESSION_TRIES, SESSION_WAIT_S = 10, 3.0  # the client can need a moment to list both teams
@@ -60,9 +60,20 @@ def with_unlisted(game: dict, own_puuid: str = "") -> list:
         taken = {str(player.get("selectedPosition") or "").upper() for player in side if isinstance(player, dict)}
         open_roles = [lane for lane in LANES if lane not in taken]
         side.append({"puuid": puuid if puuid == own_puuid else "", "hidden": puuid != own_puuid, "championId": pick.get("championId"),
+                     "selectedSkinIndex": pick.get("selectedSkinIndex"),
                      "selectedPosition": open_roles[0] if len(open_roles) == 1 else ""})
         listed.add(puuid)
     return sides
+
+
+def skin_id(champion_id: int, index, rose: Optional[dict] = None) -> int:
+    """The skin a player's champion wears: the one Rose itself puts on that champion (*rose*: {champion id:
+    skin id}), else the one the client lists for the player (*index*, its number among the champion's
+    skins); the base skin when neither is a skin of the champion."""
+    for skin in ((rose or {}).get(champion_id), champion_id * 1000 + index if isinstance(index, int) else None):
+        if isinstance(skin, int) and skin // 1000 == champion_id:
+            return skin
+    return champion_id * 1000
 
 
 def own_champion_record(lcu, champion_id: int) -> Optional[tuple]:
@@ -81,14 +92,17 @@ def own_champion_record(lcu, champion_id: int) -> Optional[tuple]:
         return None  # an answer in another shape: no record, never a failed collection
 
 
-def read_players(lcu) -> Optional[dict]:
+def read_players(lcu, skins: Optional[dict] = None) -> Optional[dict]:
     """{"gameId", "region", "teams": [my team, the other team]} from the client, each team in role order and
-    each player with champion, name, level and solo queue numbers; None when the client lists no players."""
+    each player with champion, skin, name, level and solo queue numbers; None when the client lists no
+    players. *skins*: {champion id: skin id}, the skins Rose itself puts on champions."""
     game = (lcu.get("/lol-gameflow/v1/session") or {}).get("gameData") or {}
     me = (lcu.get("/lol-summoner/v1/current-summoner") or {}).get("puuid")
     sides = with_unlisted(game, me or "")
     if not any(sides):
         return None
+    picks = {pick["puuid"]: pick.get("selectedSkinIndex") for pick in game.get("playerChampionSelections") or []
+             if isinstance(pick, dict) and pick.get("puuid")}
     champions = {int(c["id"]): str(c.get("name") or "") for c in lcu.get("/lol-game-data/assets/v1/champion-summary.json") or []
                  if isinstance(c, dict) and c.get("id") is not None}
     teams = []
@@ -102,6 +116,8 @@ def read_players(lcu) -> Optional[dict]:
             ranked = (lcu.get(f"/lol-ranked/v1/ranked-stats/{puuid}") or {}) if puuid else {}
             team.append({"position": str(listed.get("selectedPosition") or "").upper(),
                          "championId": int(listed.get("championId") or 0), "championWins": 0, "championLosses": 0,
+                         # an unlisted player's skin comes with their slot (with_unlisted)
+                         "skinId": skin_id(int(listed.get("championId") or 0), listed.get("selectedSkinIndex", picks.get(puuid)), skins),
                          "championKnown": False, "championRecent": False,
                          "champion": champions.get(int(listed.get("championId") or 0), ""),
                          "name": str(who.get("gameName") or listed.get("summonerName") or ""), "tag": str(who.get("tagLine") or ""),
@@ -141,22 +157,32 @@ def add_extras(stats: dict, lookup: Callable) -> int:
     return sum(1 for extras in answers if extras)
 
 
+def skin_art(skins, skin: int) -> str:
+    """Where the client keeps the loading screen art of *skin* among a champion's *skins*: the skin's own,
+    its skin's for a chroma or a form, and the base skin's for one the client doesn't know."""
+    skins = [one for one in skins or [] if isinstance(one, dict)]
+    parts = lambda one: [one, *(one.get("chromas") or []), *((one.get("questSkinInfo") or {}).get("tiers") or [])]
+    found = (next((one for one in skins if any(isinstance(part, dict) and part.get("id") == skin for part in parts(one))), None)
+             or next((one for one in skins if one.get("isBase")), skins[0] if skins else {}))
+    return str(found.get("loadScreenPath") or found.get("splashPath") or "")
+
+
 def save_art(lcu, stats: dict) -> int:
-    """Save the loading screen art and the square icon of the game's champions for the panel's cards, from the
-    client's own game data (the base skin's); kept for the next games. Returns how many pictures were
+    """Save the loading screen art of the game's skins and the square icon of its champions for the panel's
+    cards, from the client's own game data; kept for the next games. Returns how many pictures were
     fetched. A champion without its pictures gets a card without them."""
     folder = guide_dir() / ART_FOLDER
     folder.mkdir(parents=True, exist_ok=True)
     fetched = 0
-    for champion_id in {player["championId"] for team in stats["teams"] for player in team if player["championId"]}:
+    worn = {(player["championId"], player.get("skinId") or player["championId"] * 1000)
+            for team in stats["teams"] for player in team if player["championId"]}
+    for champion_id, skin in sorted(worn):
         wanted = {}
         if not (folder / f"{champion_id}.png").exists():
             wanted[f"{champion_id}.png"] = f"{ASSET_PREFIX}v1/champion-icons/{champion_id}.png"
-        if not (folder / f"{champion_id}.jpg").exists():
-            skins = (lcu.get(f"{ASSET_PREFIX}v1/champions/{champion_id}.json", timeout=5.0) or {}).get("skins") or []
-            skins = [skin for skin in skins if isinstance(skin, dict)]
-            base = next((skin for skin in skins if skin.get("isBase")), skins[0] if skins else {})
-            wanted[f"{champion_id}.jpg"] = str(base.get("loadScreenPath") or base.get("splashPath") or "")
+        if not (folder / f"{skin}.jpg").exists():
+            skins = (lcu.get(f"{ASSET_PREFIX}v1/champions/{champion_id}.json", timeout=5.0) or {}).get("skins")
+            wanted[f"{skin}.jpg"] = skin_art(skins, skin)
         for name, path in wanted.items():
             if not path.startswith(ASSET_PREFIX):
                 continue
@@ -189,16 +215,17 @@ def load() -> Optional[dict]:
         return None
 
 
-def collect(lcu, log, lookup: Optional[Callable] = None, wait: Callable = time.sleep) -> bool:
+def collect(lcu, log, lookup: Optional[Callable] = None, wait: Callable = time.sleep, skins: Optional[dict] = None) -> bool:
     """Save the stats of the game that is starting: the client's at once, then deeplol's extras. Run in a
-    thread of its own when a game starts; False when the client never listed the players."""
+    thread of its own when a game starts; False when the client never listed the players. *skins*: the
+    skins Rose itself puts on champions (read_players)."""
     try:
         (guide_dir() / STATS_FILE).unlink(missing_ok=True)  # the last game's players are not this game's
     except OSError:
         pass
     stats = None
     for _ in range(SESSION_TRIES):
-        stats = read_players(lcu)
+        stats = read_players(lcu, skins)
         if stats is not None:
             break
         wait(SESSION_WAIT_S)

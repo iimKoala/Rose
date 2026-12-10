@@ -250,7 +250,7 @@ def _split(draw, box: tuple, share: Optional[float]) -> None:
 def _card(player: dict, pictures: Path) -> Image.Image:
     """One player's card: the champion's art, fading into the rank and the two records"""
     card = Image.new("RGB", (CARD_W, CARD_H), PANEL)
-    art = _open(pictures / f"{player.get('championId')}.jpg")
+    art = _open(pictures / f"{player.get('skinId') or (player.get('championId') or 0) * 1000}.jpg")  # the skin the player wears
     if art:
         card.paste(ImageOps.fit(art, (CARD_W, CARD_H), Image.LANCZOS, centering=(0.5, 0.2)))  # the art's top: the face
     card.paste(CARD, (0, 0), _fade())

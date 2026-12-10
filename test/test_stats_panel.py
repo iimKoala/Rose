@@ -65,19 +65,35 @@ class ArtTest(unittest.TestCase):
     def test_pictures_come_from_the_game_data_only_and_are_fetched_once(self):
         from main import player_stats
 
-        skins = [{"isBase": True, "loadScreenPath": "/lol-game-data/assets/ASSETS/Characters/Ahri/AhriLoadScreen.jpg"}]
+        skins = [{"id": 103000, "isBase": True, "loadScreenPath": "/lol-game-data/assets/ASSETS/Characters/Ahri/AhriLoadScreen.jpg"},
+                 {"id": 103014, "loadScreenPath": "/lol-game-data/assets/ASSETS/Characters/Ahri/AhriLoadScreen_14.jpg", "chromas": [{"id": 103015}]}]
         lcu = mock.Mock(base="https://127.0.0.1:1")
         lcu.get.side_effect = lambda path, timeout: {"skins": skins if "/103.json" in path else [{"loadScreenPath": "https://elsewhere/a.jpg"}]}
         lcu.s.get.return_value = mock.Mock(status_code=200, content=b"picture")
-        stats = {"teams": [[player()], [player(championId=1), player(championId=0)]]}
+        stats = {"teams": [[player(), player(skinId=103015)], [player(championId=1), player(championId=0)]]}
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(player_stats, "guide_dir", lambda: Path(folder)):
-            self.assertEqual(player_stats.save_art(lcu, stats), 3)  # two icons and Ahri's art: the other art is not in the game data
+            self.assertEqual(player_stats.save_art(lcu, stats), 4)  # two icons and Ahri's two skins: the other art is not in the game data
             saved = sorted(path.name for path in (Path(folder) / player_stats.ART_FOLDER).iterdir())
-            self.assertEqual(saved, ["1.png", "103.jpg", "103.png"])
-            self.assertTrue(all(call.args[0].startswith("https://127.0.0.1:1/lol-game-data/assets/") for call in lcu.s.get.call_args_list))
+            self.assertEqual(saved, ["1.png", "103.png", "103000.jpg", "103015.jpg"])  # no skin saved with a player: the base skin
+            fetched = [call.args[0] for call in lcu.s.get.call_args_list]
+            self.assertTrue(all(url.startswith("https://127.0.0.1:1/lol-game-data/assets/") for url in fetched))
+            self.assertEqual(sum(url.endswith("AhriLoadScreen_14.jpg") for url in fetched), 1)  # a chroma has its skin's art
             lcu.s.get.reset_mock()
             player_stats.save_art(lcu, stats)
             self.assertEqual(lcu.s.get.call_count, 0)  # nothing that is saved is fetched again
+
+    def test_a_card_has_the_skin_rose_puts_on_or_else_the_one_the_client_lists(self):
+        from main import player_stats
+
+        game = {"teamOne": [{"puuid": "a", "championId": 103, "summonerName": "A"}, {"puuid": "b", "championId": 1, "summonerName": "B"}],
+                "teamTwo": [{"puuid": "c", "championId": 2, "summonerName": "C"}, {"puuid": "d", "championId": 3, "summonerName": "D"}],
+                "playerChampionSelections": [{"puuid": "a", "championId": 103, "selectedSkinIndex": 14},
+                                             {"puuid": "b", "championId": 1, "selectedSkinIndex": 7},
+                                             {"puuid": "c", "championId": 2, "selectedSkinIndex": 5}]}
+        lcu = mock.Mock()
+        lcu.get.side_effect = lambda path, **_: {"gameData": game} if path.endswith("/session") else {}
+        teams = player_stats.read_players(lcu, {1: 1019, 2: 103001})["teams"]  # Rose's skin for 2 is not a skin of 2
+        self.assertEqual([one["skinId"] for team in teams for one in team], [103014, 1019, 2005, 3000])
 
 
 @unittest.skipUnless(sys.platform == "win32", "the panel is a Windows window")

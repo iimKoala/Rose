@@ -55,6 +55,17 @@ class PhasePollerResetTests(unittest.TestCase):
         self.assertFalse(self.state.own_champion_locked)
         self.assertFalse(self.state.champion_exchange_triggered)
 
+    def test_a_game_starts_with_the_skins_rose_puts_on(self):
+        from injection.core import other_skins
+
+        self.lock_own_champion()
+        self.state.last_hovered_skin_id = MORDEKAISER * 1000 + 6
+        other_skins.choose(self.state, 103, "Ahri", other_skins.SKIN, 103014)
+        other_skins.choose(self.state, 1, "Annie", other_skins.DEFAULT)
+        with patch("main.game_build.start_overlay") as start_overlay:
+            self.handler.handle_phase_change("InProgress", "GameStart")
+        start_overlay.assert_called_once_with(self.lcu, {MORDEKAISER: MORDEKAISER * 1000 + 6, 103: 103014, 1: 1000})
+
 
 if __name__ == "__main__":
     unittest.main()

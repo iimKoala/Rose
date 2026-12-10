@@ -77,10 +77,16 @@ season's, marked "season", while there is none on the champion) with the better 
 The panel is 1598 x 854, drawn as one picture (`render` in `main/stats_panel.py`), and made smaller only
 for a screen it doesn't fit.
 
-**The pictures** come from the League client's own game data, never the web: the base skin's
-`loadScreenPath` from `/lol-game-data/assets/v1/champions/{id}.json` and `/lol-game-data/assets/v1/
+**The pictures** come from the League client's own game data, never the web: the `loadScreenPath` of the
+skin each player wears from `/lol-game-data/assets/v1/champions/{id}.json` and `/lol-game-data/assets/v1/
 champion-icons/{id}.png`, saved once in `state/build_guide/champions` and kept for the next games. A
 champion without its pictures gets a card without them.
+
+**The skin** on a card (Dec 10: "show the skin being used") is the one Rose itself puts on the champion:
+the user's own, a friend's (party), or one picked for another player's champion
+(`PhaseHandler._rose_skins`, read when the game starts). For every other champion it is the one the client
+lists for the player (`selectedSkinIndex` in the game's `playerChampionSelections`). A chroma or a form
+has its skin's art; a custom skin has none of its own and shows the skin it replaces.
 
 ## How
 
@@ -96,7 +102,8 @@ champion without its pictures gets a card without them.
   starts answers at once, so nothing opens by itself.
 - Tests (`test/test_stats_panel.py`, no window shown, no network): the picture for a game with every kind
   of missing number, the badges and the better record of a lane, the loading screen opening and closing
-  the panel, and the pictures fetched once and from the game data only.
+  the panel, the pictures fetched once and from the game data only, and the skin of a card. The skins Rose
+  puts on: `threads/tests/test_champ_select_reset.py`.
 - The panel is fully solid (Nov 14). Its window is "layered" so that clicks pass through it, and Windows
   draws a layered window only after `SetLayeredWindowAttributes`. Tk made that call itself while the panel
   had an `-alpha`; when the `-alpha` was removed the panel stopped appearing, in two games, until the call
@@ -108,7 +115,9 @@ champion without its pictures gets a card without them.
   Not checked there: that the game does not answer before the loading screen ends (the panel would go
   early), and that the loading screen is the game's own window (`RiotWindowClass`; the panel shows only
   over that window).
-- The art is the base skin's, not the skin the player picked.
+- The skins on the cards have never been seen in a game either. Not checked there: that the client lists
+  the skin of all ten players, and that `selectedSkinIndex` is the skin's number among the champion's (a
+  number that is no skin of the champion shows the base skin).
 - Ctrl+X while the game is in front also reaches the game; League has no default action on it.
 - ARAM and other modes without roles list the players in the client's order. Bots have no account and show
   as unranked.

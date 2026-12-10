@@ -137,7 +137,7 @@ class PhaseHandler:
             self._handle_in_progress()
             try:  # the in-game strip and gold board; their program ends by itself when the game has gone
                 from main.game_build import start_overlay
-                start_overlay(self.lcu)
+                start_overlay(self.lcu, self._rose_skins())
             except Exception as e:
                 log.warning(f"[phase] Could not start the in-game build guide: {e}")
         
@@ -175,6 +175,29 @@ class PhaseHandler:
                     log.info(f"[phase] Returned to Lobby from {previous_phase} - queue changed, cleaning up Swiftplay state")
                     self.swiftplay_handler.cleanup_swiftplay_exit()
     
+    def _rose_skins(self) -> dict:
+        """{champion id: skin id}: the skins Rose itself puts on this game's champions, which the League
+        client doesn't list: the user's own, friends' (party), and the ones picked for other players'
+        champions. For the cards of the loading screen's panel (main/player_stats.py); {} when it can't tell."""
+        skins = {}
+        try:
+            from injection.core import other_skins
+            from party.discovery.skin_collector import SkinCollector
+
+            mine = SkinCollector(self.state).get_my_selection(0, "")
+            if mine:
+                skins[mine.champion_id] = mine.skin_id
+            if self.state.is_swiftplay_mode:
+                skins.update(self.state.swiftplay_skin_tracking)
+            party = getattr(self.state, "party_manager", None)
+            for friend in party.get_party_skins() if party else []:
+                skins[friend.champion_id] = friend.skin_id
+            for step in other_skins.planned(self.state):
+                skins[step.champion_id] = step.skin_id or step.champion_id * 1000  # the default skin, or a custom one, which has no art
+        except Exception as e:  # the cards then show the skins the client lists
+            log.info(f"[phase] Could not tell the skins Rose puts on ({type(e).__name__})")
+        return skins
+
     def _handle_in_progress(self):
         """Handle InProgress phase"""
         # If Swiftplay overlay is still running, wait for it to finish before
