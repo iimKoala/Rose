@@ -11,8 +11,6 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, patch
 
 from injection.core import mods_switch
-from injection.overlay.overlay_manager import OverlayManager
-from injection.overlay.process_manager import ProcessManager
 from threads.handlers.injection_trigger import InjectionTrigger
 from utils.integration import tray_manager
 
@@ -86,71 +84,43 @@ class ArmedTests(SwitchCase):
 
 
 class InjectionGateTests(SwitchCase):
-    """Every way to LTK Manager's patcher goes through these four methods of the overlay manager"""
+    """With the switch off, the trigger returns before it looks at anything else"""
 
-    def setUp(self):
-        super().setUp()
-        tools, mods, game = self.root / "tools", self.root / "mods", self.root / "game"
-        for folder in (tools, mods, game):
-            folder.mkdir()
-        self.overlay = OverlayManager(tools, mods, game, ProcessManager())
-        for name in ("_acquire_session", "_staging_session", "_new_session", "_install_mods"):
-            setattr(self.overlay, name, MagicMock(name=name, return_value=None))
-        self.overlay.host = MagicMock(name="host")
-
-    def off(self) -> None:
-        mods_switch.turn_off("for this test")
-        self.arm(True)
-
-    def touched(self) -> bool:
-        return any(getattr(self.overlay, name).called for name in ("_acquire_session", "_staging_session", "_new_session", "_install_mods")) \
-            or bool(self.overlay.host.mock_calls)
-
-    def test_off_no_patcher_is_started_no_mod_installed_and_no_game_held(self):
-        self.off()
-
-        self.overlay.start_patcher_early()
-        self.overlay.open_staging()
-        staged = self.overlay.stage_mods(self.root / "mods", ["skin_1"])
-        result = self.overlay.mk_run_overlay(["skin_1"])
-
-        self.assertFalse(self.touched(), "LTK Manager was not asked for anything")
-        self.assertFalse(self.overlay._countdown_staging_open)
-        self.assertIs(staged, False)
-        self.assertEqual(result, 0, "as a session Rose stopped itself: no error is reported")
-
-    def test_on_the_injection_goes_its_usual_way(self):
-        self.arm(True)  # armed and no file: on
-
-        self.overlay.open_staging()
-        self.assertTrue(self.overlay._countdown_staging_open)
-
-        self.overlay.mk_run_overlay(["skin_1"])  # the injection itself closes the staging again
-        self.overlay._acquire_session.assert_called_once()
-
-
-class TriggerGateTests(SwitchCase):
     def setUp(self):
         super().setUp()
         self.state = SimpleNamespace(locked_champ_id=91, hovered_champ_id=91, selected_custom_mod=None)
         self.manager = MagicMock(name="injection_manager")
         self.trigger = InjectionTrigger(MagicMock(), self.state, self.manager, MagicMock())
-        self.trigger._effective_skin = MagicMock(side_effect=AssertionError("the pick was looked at"))
 
-    def test_off_the_players_pick_is_left_alone_and_an_early_patcher_is_dropped(self):
+    def off(self) -> None:
         mods_switch.turn_off("for this test")
         self.arm(True)
 
+    def test_off_nothing_is_injected_and_the_pick_is_left_alone(self):
+        self.off()
+        self.trigger._effective_skin = MagicMock(side_effect=AssertionError("the pick was looked at"))
+
         self.trigger.trigger_injection("skin_91049", 7, "Talon")
 
-        self.manager.discard_early_patcher.assert_called_once_with()
         self.manager.inject_skin_immediately.assert_not_called()
 
     def test_on_the_trigger_goes_on_to_the_pick(self):
-        self.arm(True)
-        with self.assertRaisesRegex(AssertionError, "the pick was looked at"):
+        class PastTheGate(Exception):
+            pass
+
+        self.arm(True)  # armed and no file: on
+        looked_at = []
+
+        def pick(name):
+            looked_at.append(name)
+            raise PastTheGate()  # stop here; this test only cares the gate let us through
+
+        self.trigger._effective_skin = pick
+
+        with self.assertRaises(PastTheGate):
             self.trigger.trigger_injection("skin_91049", 7, "Talon")
-        self.manager.discard_early_patcher.assert_not_called()
+
+        self.assertEqual(looked_at, ["skin_91049"], "the gate passed and the pick was read")
 
 
 class TrayTests(SwitchCase):

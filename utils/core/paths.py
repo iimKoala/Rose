@@ -310,7 +310,7 @@ def get_state_dir() -> Path:
 
 def get_injection_dir() -> Path:
     """
-    Get the injection directory path for mods and overlays.
+    Get the injection directory path (the mods an injection applies).
     Creates the directory if it doesn't exist.
     """
     injection_dir = get_user_data_dir() / "injection"
@@ -342,14 +342,6 @@ def get_app_dir() -> Path:
         # Running as script
         # __file__ is utils/core/paths.py, so we need to go up 3 levels to get to root
         return Path(__file__).parent.parent.parent
-
-
-def get_tools_dir() -> Path:
-    """Where Rose's injection tools are (ltk_launcher.exe, LeagueToolFlop.dll):
-    inside the bundle of a built Rose, beside the sources otherwise."""
-    if getattr(sys, 'frozen', False):
-        return Path(sys._MEIPASS) / "injection" / "tools"
-    return get_app_dir() / "injection" / "tools"
 
 
 def get_assets_dir() -> Path:

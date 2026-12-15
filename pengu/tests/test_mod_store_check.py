@@ -1,7 +1,6 @@
-"""The Mod store's check of a fresh download: a mod LTK Manager will turn off
-is deleted before the user is asked where it goes, except one only the
-skinhack rule stands on, which the install judges once it has matched the skin
-to the base skin."""
+"""The Mod store's check of a fresh download: a mod Rose would turn off is deleted before the user
+is asked where it goes, except one only the skinhack rule stands on, which the install judges once
+it has matched the skin to the base skin."""
 
 import json
 import tempfile
@@ -12,6 +11,7 @@ from unittest.mock import MagicMock, patch
 
 from pengu.communication import message_handler, mod_store_handlers
 
+GAME_DIR = "C:/Games/League of Legends"
 SKINHACK = {"rule": "bin/skinhack", "title": "Skinhack",
             "description": "A base skin that uses the mesh or the name of another skin of its champion"}
 BANK = {"rule": "audio/bank-id", "title": "Bank", "description": "An audio bank the game will not load"}
@@ -30,12 +30,14 @@ class ModStoreCheckTests(unittest.TestCase):
         downloads_dir = patch.object(mod_store_handlers, "store_downloads_dir", return_value=self.downloads)
         downloads_dir.start()
         self.addCleanup(downloads_dir.stop)
+        self.checker = MagicMock()  # Rose's checker; check returns None when it did not run
+        mod_check_patch = patch.object(mod_store_handlers, "mod_check", self.checker)
+        mod_check_patch.start()
+        self.addCleanup(mod_check_patch.stop)
 
-    def handler(self, verdict, phase="Lobby", injecting=False):
-        overlay = MagicMock()
-        overlay.check_mod.return_value = verdict  # Rose's checker; None: it did not run
+    def handler(self, phase="Lobby", injecting=False, game_dir=GAME_DIR):
         instance = object.__new__(message_handler.MessageHandler)
-        instance.injection_manager = SimpleNamespace(injector=SimpleNamespace(overlay_manager=overlay),
+        instance.injection_manager = SimpleNamespace(injector=SimpleNamespace(game_dir=game_dir),
                                                      _injection_in_progress=injecting)
         instance.shared_state = SimpleNamespace(phase=phase)
         instance.sent = []
@@ -43,7 +45,8 @@ class ModStoreCheckTests(unittest.TestCase):
         return instance
 
     def check(self, verdict, file=None, **state):
-        instance = self.handler(verdict, **state)
+        self.checker.check.return_value = verdict
+        instance = self.handler(**state)
         instance._handle_mod_store_check({"requestId": 7, "file": str(file or self.file)})
         self.assertEqual(len(instance.sent), 1)
         answer = instance.sent[0]
@@ -53,9 +56,9 @@ class ModStoreCheckTests(unittest.TestCase):
     def test_a_healthy_download_is_kept(self):
         verdict = {"health": "healthy", "repaired": 0, "problems": []}
 
-        instance, answer = self.check(verdict)
+        _, answer = self.check(verdict)
 
-        instance.injection_manager.injector.overlay_manager.check_mod.assert_called_once_with(self.file, self.file.stem)
+        self.checker.check.assert_called_once_with(self.file, GAME_DIR, self.file.stem)
         self.assertEqual((answer["success"], answer["health"]), (True, verdict))
         self.assertNotIn("baseSkinPending", answer)
         self.assertTrue(self.file.exists())
@@ -96,19 +99,21 @@ class ModStoreCheckTests(unittest.TestCase):
         self.assertEqual((answer["success"], answer["health"]), (True, None))
         self.assertTrue(self.file.exists())
 
-    def test_no_check_while_a_game_wants_ltk_manager(self):
-        for state in ({"phase": "ChampSelect"}, {"injecting": True}):
+    def test_no_check_when_the_checker_cannot_run(self):
+        """Champion select or a game in progress: the check stays off. A Rose that has not opened
+        League yet knows no game folder either"""
+        for state in ({"phase": "ChampSelect"}, {"injecting": True}, {"game_dir": None}):
             with self.subTest(state):
-                instance, answer = self.check({"health": "unrepairable", "problems": [BANK]}, **state)
+                _, answer = self.check({"health": "unrepairable", "problems": [BANK]}, **state)
 
-                instance.injection_manager.injector.overlay_manager.check_mod.assert_not_called()
+                self.checker.check.assert_not_called()
                 self.assertEqual((answer["success"], answer["health"]), (True, None))
                 self.assertTrue(self.file.exists())
 
     def test_a_file_outside_the_store_downloads_is_not_checked(self):
-        instance, answer = self.check({"health": "healthy", "problems": []}, file=self.outside)
+        _, answer = self.check({"health": "healthy", "problems": []}, file=self.outside)
 
-        instance.injection_manager.injector.overlay_manager.check_mod.assert_not_called()
+        self.checker.check.assert_not_called()
         self.assertFalse(answer["success"])
         self.assertTrue(self.outside.exists())
 

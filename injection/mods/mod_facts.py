@@ -1,11 +1,19 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 
+"""Hashes of a mod's content: the index of a stored archive (what a renamed
+custom skin is found by), and the content hashes party mode shares and older
+manifests kept (folderHash, wadHashes).
+
+Manifests written by Rose 1.5.10 and older also hold a category mod's
+"shipsLanguageTable" fact, which only the loading screen name read: it is
+left in the entry, unread.
+"""
+
 from __future__ import annotations
 
 import hashlib
 import shutil
-import stat
 import struct
 import uuid
 import zipfile
@@ -25,7 +33,6 @@ PARTY_HASH_LENGTH = 32
 _FACTS_SCRATCH = "mod_facts"
 _UNPACKED_PREFIX = "facts-"
 TABLE_HASH = xxhash.xxh64_intdigest(b"data/menu/en_us/lol.stringtable")
-
 
 
 def _full_content_digest(entries) -> str:
@@ -98,7 +105,6 @@ def _archive_content_hash(archive_path: Path) -> Optional[str]:
     return _content_digest(entries) if entries else None
 
 
-
 @dataclass(frozen=True)
 class ModFacts:
     """The answers about a mod that used to need its files: whether it
@@ -153,36 +159,19 @@ def archive_index_hash(mod: Path) -> Optional[str]:
     return digest.hexdigest()
 
 
-def read_mod_facts(mod: Path) -> ModFacts:
-    """The facts of the mod at *mod* (a folder, a ZIP archive whatever its
-    name, or a .modpkg), without hashing its content: only the names of its
-    files and the headers of its language WADs are read, a moment for a
-    voiceover pack that compute_mod_facts takes seconds to hash. A .modpkg
-    is read from its table of contents, never unpacked (ModFiles).
+def compute_mod_hashes(mod: Path) -> tuple[str, dict[str, str]]:
+    """The full content hash of the mod at *mod* (a folder, a ZIP archive
+    whatever its name, or a .modpkg; the manifest's folderHash) and its WADs'
+    hashes, in one pass over its files: a voiceover pack is gigabytes.
 
     Raises OSError, zipfile.BadZipFile or ValueError (a .modpkg it cannot
-    read): a mod it cannot read has no facts rather than wrong ones.
-    """
-    mod = Path(mod)
-    if not mod.exists():
-        raise FileNotFoundError(f"Mod not found: {mod}")
-    with ModFiles(mod) as files:
-        return ModFacts(ships_language_table_of(files))
-
-
-def compute_mod_facts(mod: Path) -> tuple[ModFacts, str, dict[str, str]]:
-    """The facts of the mod at *mod* (a folder, a ZIP archive whatever its
-    name, or a .modpkg), its full content hash (the manifest's folderHash) and
-    its WADs' hashes, in one pass over its files: a voiceover pack is gigabytes.
-
-    Raises OSError, zipfile.BadZipFile or ValueError (a .modpkg it cannot
-    unpack): a mod it cannot read has no facts rather than wrong ones.
+    unpack).
     """
     mod = Path(mod)
     if not mod.exists():
         raise FileNotFoundError(f"Mod not found: {mod}")
     with _readable(mod) as readable:
-        return _facts_of(readable)
+        return _hashes_of(readable)
 
 
 @contextmanager
@@ -197,8 +186,7 @@ def _readable(mod: Path) -> Iterator[Path]:
 
 def _facts_scratch_dir() -> Path:
     """Where a .modpkg is unpacked to be read, one folder per read: in Rose's
-    injection folder (the desktop user's, on the drive of Rose's data), but
-    not in its ltf_staging, which every LTK session clears as it starts."""
+    injection folder (the desktop user's, on the drive of Rose's data)."""
     return get_injection_dir() / _FACTS_SCRATCH
 
 
@@ -214,10 +202,9 @@ def _unpacked_modpkg(package: Path) -> Iterator[Path]:
 
 
 def remove_unpacked_leftovers() -> None:
-    """Remove the .modpkg copies reads left unpacked: Rose closed while a
-    sync read one on its daemon thread leaves the whole mod there, gigabytes
-    for a voiceover pack. Only for Rose's start, before anything reads a mod:
-    no other Rose runs then and the launcher's migration has finished."""
+    """Remove the .modpkg copies reads left unpacked: Rose closed while it
+    read one leaves the whole mod there, gigabytes for a voiceover pack. Only
+    for Rose's start, before anything reads a mod: no other Rose runs then."""
     try:
         leftovers = [entry for entry in _facts_scratch_dir().iterdir()
                      if entry.name.startswith(_UNPACKED_PREFIX)]
@@ -225,6 +212,21 @@ def remove_unpacked_leftovers() -> None:
         return
     for entry in leftovers:
         shutil.rmtree(entry, ignore_errors=True)
+
+
+def _hashes_of(mod: Path) -> tuple[str, dict[str, str]]:
+    entries = []
+    wad_hashes: dict[str, str] = {}
+    with ModFiles(mod) as files:
+        for relative_path in files.files_under():
+            if _is_preview_image(relative_path):
+                continue
+            with files.open(relative_path) as stream:
+                file_digest = _hash_stream(stream)
+            entries.append((relative_path, file_digest))
+            if relative_path.casefold().endswith((".wad", ".wad.client")):
+                wad_hashes[relative_path] = file_digest.hex()
+    return _full_content_digest(entries), wad_hashes
 
 
 def _table_hashes(wad_name: str) -> set:
@@ -273,33 +275,3 @@ def ships_language_table_of(mod: ModFiles) -> bool:
         elif _wad_may_hold(mod, wad, hashes):
             return True
     return False
-
-
-def _facts_of(mod: Path) -> tuple[ModFacts, str, dict[str, str]]:
-    entries = []
-    wad_hashes: dict[str, str] = {}
-    with ModFiles(mod) as files:
-        for relative_path in files.files_under():
-            if _is_preview_image(relative_path):
-                continue
-            with files.open(relative_path) as stream:
-                file_digest = _hash_stream(stream)
-            entries.append((relative_path, file_digest))
-            if relative_path.casefold().endswith((".wad", ".wad.client")):
-                wad_hashes[relative_path] = file_digest.hex()
-        facts = ModFacts(ships_language_table_of(files))
-    return facts, _full_content_digest(entries), wad_hashes
-
-
-def stamp_of(archive: Path) -> Optional[list[int]]:
-    """[size, mtime_ns] of LTK Manager's copy of a mod when its facts were
-    read: a stamp that changed means LTK Manager changed the mod (a newer
-    version, a repair) and its facts must be read again. None when there is
-    no such file."""
-    try:
-        status = Path(archive).stat()
-    except OSError:
-        return None
-    if not stat.S_ISREG(status.st_mode):
-        return None
-    return [status.st_size, status.st_mtime_ns]

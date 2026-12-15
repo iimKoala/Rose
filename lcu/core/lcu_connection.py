@@ -115,10 +115,10 @@ class LCUConnection:
             self._check_client_elevation(lockfile_data.pid)
         except Exception as e:
             self._disable(f"LCU unavailable: {e}")
-    
+
     @staticmethod
     def _check_client_elevation(pid: int) -> None:
-        """LTK Manager can't patch a League client started as administrator:
+        """Rose can't patch a League client started as administrator:
         say so now rather than after a game without the skin (#431)."""
         try:
             from utils.system.windows_account import check_league_client

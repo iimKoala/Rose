@@ -1,17 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""
-Tools management package
-Detects the LTF injection runtime (built from native/ltf/) and LTK Manager
+"""Injection tooling package.
+
+Holds the helpers the injection flow still uses directly: WAD width probing
+(int_widths) and the standalone mod checker (mod_checker, which shells out to
+the bundled rose-mod-check.exe when present). The old LTK Manager bridge
+(LtkBridge/ToolsManager) is gone with the WadAlign backend.
 """
 
-from .bridge import BridgeUnavailable, LtkBridge
-from .tools_manager import LTF_BRIDGE_DLL, LTF_LAUNCHER, ToolsManager
-
-__all__ = [
-    'BridgeUnavailable',
-    'LtkBridge',
-    'LTF_BRIDGE_DLL',
-    'LTF_LAUNCHER',
-    'ToolsManager',
-]
+__all__: list[str] = []

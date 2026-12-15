@@ -18,6 +18,7 @@ from pathlib import Path
 
 from PIL import Image
 
+from injection.tools import mod_check
 from utils.core.paths import get_user_data_dir
 from utils.core.utilities import get_champion_id_from_skin_id
 
@@ -108,14 +109,14 @@ class ModStoreHandlersMixin:
         return p
 
     def _handle_mod_store_check(self, payload: dict) -> None:
-        """LTK Manager's check on a fresh store download, before the user is asked where it goes.
+        """Rose's checker on a fresh store download, before the user is asked where it goes.
 
-        A mod LTK Manager would turn off is deleted and answered with the reason, so nobody picks a skin
+        A mod Rose would turn off is deleted and answered with the reason, so nobody picks a skin
         for a mod that can't be played. "health" None: the check didn't run (champion select, a game,
-        LTK Manager missing); the install checks again anyway.
+        no game folder yet); the install checks again anyway.
 
         The skinhack rule alone does not delete it here: the download is still as its author made it, and
-        the install matches a champion skin to the base skin (_fix_base_skin) before LTK Manager's rules
+        the install matches a champion skin to the base skin (_fix_base_skin) before the checker's rules
         judge it, as adding the same file by hand does. A mod the rule still stands on after that is
         removed by the install (_check_imported_mods). The answer then has "baseSkinPending": True.
         """
@@ -125,10 +126,10 @@ class ModStoreHandlersMixin:
                 self._send_mod_store_response(payload, {"type": "mod-store-check-response", "success": False, "error": "Only files the mod store downloaded can be checked"})
                 return
             injection_manager = getattr(self, "injection_manager", None)
-            overlay = getattr(getattr(injection_manager, "injector", None), "overlay_manager", None)
+            game_dir = getattr(getattr(injection_manager, "injector", None), "game_dir", None)
             phase = getattr(getattr(self, "shared_state", None), "phase", None)
             busy = phase in getattr(self, "_MOD_CHECK_BUSY_PHASES", ()) or bool(getattr(injection_manager, "_injection_in_progress", False))
-            result = overlay.check_mod(file, file.stem) if overlay is not None and not busy else None
+            result = mod_check.check(file, game_dir, file.stem) if game_dir is not None and not busy else None
             problems = (result or {}).get("problems") or []
             pending = False
             if problems:
@@ -142,7 +143,7 @@ class ModStoreHandlersMixin:
                     self._send_mod_store_response(payload, {"type": "mod-store-check-response", "success": False, "error": error})
                     return
                 pending = True
-                log.info("Store download %s kept for the install: LTK Manager's skinhack rule is judged again "
+                log.info("Store download %s kept for the install: the skinhack rule is judged again "
                          "once the skin is matched to the base skin", file.name)
             answer = {"type": "mod-store-check-response", "success": True, "health": result}
             if pending:
@@ -267,20 +268,20 @@ class ModStoreHandlersMixin:
                 found.append((mod, note))
         return found
 
-    def _store_overlay(self):
-        """The overlay manager that runs Rose's checker; raises why it can't run now."""
-        overlay = getattr(getattr(getattr(self, "injection_manager", None), "injector", None), "overlay_manager", None)
-        if overlay is None or getattr(overlay, "game_dir", None) is None:
+    def _store_game_dir(self) -> str:
+        """League's folder Rose's checker runs against; raises why it can't run now."""
+        game_dir = getattr(getattr(getattr(self, "injection_manager", None), "injector", None), "game_dir", None)
+        if game_dir is None:
             raise RuntimeError("Rose doesn't know League's folder yet: open League once")
         if self._ltk_wanted_by_game():
             raise RuntimeError("Not during champion select or a game")
-        return overlay
+        return game_dir
 
     def _handle_mod_store_health(self, payload: dict) -> None:
-        """Whether each mod installed from the store still works with this patch: LTK Manager's rules
-        (rose-mod-check), repairing nothing. A mod LTK Manager holds has no copy in Rose to check ("ltk")."""
+        """Whether each mod installed from the store still works with this patch: the checker's rules
+        (rose-mod-check), repairing nothing. A mod with no copy in Rose answers "ltk"; no listing yields one."""
         try:
-            overlay = self._store_overlay()
+            game_dir = self._store_game_dir()
 
             def verdict(found) -> dict:
                 mod, note = found
@@ -288,7 +289,7 @@ class ModStoreHandlersMixin:
                 if mod.rose_copy is None:
                     entry["health"] = "ltk"
                 else:
-                    entry.update(self._store_verdict(overlay, mod))
+                    entry.update(self._store_verdict(game_dir, mod))
                 return entry
 
             # 3 checks at once: the user's 6 mods took 9.4 s one after another, 2.6 s this way (Nov 10)
@@ -300,20 +301,20 @@ class ModStoreHandlersMixin:
             self._send_mod_store_response(payload, {"type": "mod-store-health-response", "success": False, "error": str(e)})
 
     @staticmethod
-    def _store_verdict(overlay, mod) -> dict:
-        """check_mod's answer for a mod as it is (no repair). An archive's answer is kept until the archive
+    def _store_verdict(game_dir, mod) -> dict:
+        """The checker's answer for a mod as it is (no repair). An archive's answer is kept until the archive
         or the game's program changes (a repair, an update, a patch); a mod stored as a folder, and a check
         that did not run, are asked again every time."""
         stamp = None
         try:
             if mod.rose_copy.is_file():
-                game = Path(overlay.game_dir) / "League of Legends.exe"
+                game = Path(game_dir) / "League of Legends.exe"
                 stamp = (_file_stamp(mod.rose_copy), _file_stamp(game) if game.is_file() else None)
         except OSError:
             stamp = None
         if stamp is not None and stamp in _VERDICTS:
             return dict(_VERDICTS[stamp])
-        result = overlay.check_mod(mod.rose_copy, mod.name, repair=False)
+        result = mod_check.check(mod.rose_copy, game_dir, mod.name, repair=False)
         if result is None:
             return {"health": "unknown"}
         return dict(result if stamp is None else _keep(_VERDICTS, stamp, result))
@@ -321,16 +322,16 @@ class ModStoreHandlersMixin:
     def _handle_mod_store_fix(self, payload: dict) -> None:
         """Repair one mod installed from the store in place, as an install does (rose-mod-check)."""
         try:
-            overlay = self._store_overlay()
+            game_dir = self._store_game_dir()
             identity = str(payload.get("identity") or "")
             mod = next((m for m, _ in self._store_mods() if m.identity == identity), None)
             if mod is None:
                 raise RuntimeError("This mod is no longer installed")
             if mod.rose_copy is None:
-                raise RuntimeError("LTK Manager holds this mod: update it from the store to replace it")
+                raise RuntimeError("Rose holds no copy of this mod: nothing to repair")
             from injection.baseskin.library import stored_skin_rewrite
             with stored_skin_rewrite():
-                result = overlay.check_mod(mod.rose_copy, mod.name)
+                result = mod_check.check(mod.rose_copy, game_dir, mod.name)
                 if result and result.get("repaired"):
                     self.mod_storage.refresh_mod_hashes(mod.rose_copy)
             if result is None:
@@ -487,7 +488,6 @@ class ModStoreHandlersMixin:
                     **note,
                     "modName": mod.name,
                     "storedFile": str(mod.rose_copy) if mod.rose_copy else "",
-                    "inLtkManager": bool(mod.ltk_id),
                     "identity": mod.identity,
                     "kind": mod.kind,
                     "displayName": mod.display_name or "",  # the name the user gave it in Rose; "" when none
