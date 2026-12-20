@@ -1,4 +1,5 @@
-// ROSE-AutoAccept: when the match found window is accepted, and the top bar button that turns it on and off.
+// ROSE-AutoAccept: when the match found window is accepted, and how the top bar button shows whether it is on
+// (the button itself is ROSE-AccountSwitcher's: a click there flips the stored value and tells this plugin).
 //   node --test test/auto_accept.test.cjs
 // No client: the plugin runs here against a stand-in page, storage and client API.
 "use strict";
@@ -42,16 +43,22 @@ class El {
 }
 
 // The plugin as the client runs it. *client*: {phase, check, accept} is what the client answers (they can be changed
-// between ticks); *stored*: what localStorage holds (null: nothing yet); *bar*: false for a client whose top bar
-// is not drawn yet
+// between ticks); *stored*: what localStorage holds (null: nothing yet); *bar*: false for a client whose top bar,
+// and so the button, is not drawn yet
 function start(client, stored = "1", bar = true) {
   const calls = [];
   const storage = stored === null ? {} : { "rose-auto-accept": stored };
   const menu = bar ? new El() : null;
+  const button = new El(); // as ROSE-AccountSwitcher makes it: an icon and a tooltip
+  button.id = "rose-auto-accept-nav-item";
+  for (const part of ["menu-item-icon", "menu-item-tooltip"]) button.appendChild(new El()).className = part;
+  if (menu) menu.appendChild(button);
+  const events = {};
   let tick = null;
   const answer = (ok, status, body) => ({ ok, status, json: async () => body });
   vm.runInNewContext(fs.readFileSync(FILE, "utf8"), {
     console: { log() {} },
+    window: { addEventListener: (name, handler) => (events[name] = handler) },
     setInterval: (callback) => {
       tick = callback;
     },
@@ -73,6 +80,8 @@ function start(client, stored = "1", bar = true) {
     calls,
     storage,
     menu,
+    button,
+    change: () => events["rose-auto-accept-change"](), // what a click on the button sends
     accepts: () => calls.filter((one) => one === `POST ${READY_CHECK}/accept`).length,
     async tick() {
       tick();
@@ -135,28 +144,25 @@ test("the user's own answer is left alone", async () => {
   assert.equal(plugin.accepts(), 0);
 });
 
-test("the top bar button shows the state and turns it on and off", async () => {
+test("the top bar button glows while it is on, and follows a click at once", async () => {
   const plugin = start({ phase: "Lobby" }, "0");
-  await plugin.tick();
-  const button = plugin.menu.find((one) => one.id === "rose-auto-accept-nav-item");
-  assert.ok(button, "the button is in the top bar's right menu");
-  const tooltip = button.querySelector(".menu-item-tooltip");
-  const icon = button.querySelector(".menu-item-icon");
-  assert.equal(tooltip.textContent, pure.tooltipFor(false));
-  const offColor = icon.style.backgroundColor;
+  const tooltip = plugin.button.querySelector(".menu-item-tooltip");
+  const icon = plugin.button.querySelector(".menu-item-icon");
+  assert.equal(tooltip.textContent, pure.tooltipFor(false), "shown at the start, before the first look");
+  assert.equal(icon.style.filter, "", "off: the client's own look");
 
-  button.handlers.click();
-  assert.equal(plugin.storage["rose-auto-accept"], "1");
+  plugin.storage["rose-auto-accept"] = "1"; // the click, in ROSE-AccountSwitcher
+  plugin.change();
   assert.equal(tooltip.textContent, "Auto accept: on (click to turn off)");
-  assert.notEqual(icon.style.backgroundColor, offColor);
+  assert.match(icon.style.filter, /drop-shadow/, "on: a gold glow");
+  const gold = icon.style.backgroundColor;
 
-  button.handlers.click();
-  assert.equal(plugin.storage["rose-auto-accept"], "0");
+  plugin.storage["rose-auto-accept"] = "0";
+  await plugin.tick(); // and without being told: it looks again every second
   assert.equal(tooltip.textContent, "Auto accept: off (click to turn on)");
-
-  await plugin.tick();
-  await plugin.tick();
-  assert.equal(plugin.menu.children.length, 1, "one button, however often it looks");
+  assert.equal(icon.style.filter, "");
+  assert.equal(icon.style.backgroundColor, gold, "the same gold either way: only the glow tells");
+  assert.equal(plugin.menu.children.length, 1, "it makes no button of its own");
 });
 
 test("a client whose top bar is not drawn yet is waited for", async () => {

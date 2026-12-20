@@ -7,8 +7,9 @@ Asked for on Nov 21: "in league client add a plugin for auto accept, also a sett
 `Pengu Loader/plugins/ROSE-AutoAccept` (written by the local Continue model from a brief, reviewed and tested
 by Claude):
 
-- **The setting** is a check mark button in the client's top bar, built like the account switcher's buttons.
-  Grey is off, gold is on. A press flips it, and the choice is kept in the client's `localStorage`
+- **The setting** is a check mark button in the client's top bar, where the Mod store button was (the store
+  opens from the tray menu). `ROSE-AccountSwitcher` makes the button with its own; this plugin draws its state.
+  It glows gold while on; off it looks like the client's own icons. A press flips it, and the choice is kept in the client's `localStorage`
   (`rose-auto-accept`), so it survives a restart. It is **off until the user turns it on**: a plugin that
   arrives with an update must not start accepting matches for someone who never asked.
 - **While on**, once a second, it asks the client for its phase (`GET /lol-gameflow/v1/gameflow-phase`). Only
@@ -34,6 +35,6 @@ Nothing here touches Rose's Python side or the original's files.
 
 - `test/auto_accept.test.cjs` runs the plugin's own file against a stand-in page, storage and client: off
   asks nothing; outside a ready check only the phase is asked; a match is accepted once and the next one
-  again; a refused accept is retried; a declined match is left alone; the button shows and flips the state.
+  again; a refused accept is retried; a declined match is left alone; the button shows the state, at once after a press.
 - **Not checked: the real client.** The button's shape and place are the account switcher's, which work
   there. Whether the check mark sits well in the bar, and one real match found, are still to be seen.

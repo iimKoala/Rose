@@ -236,6 +236,16 @@ class TrayManager:
         except Exception as e:
             log.error(f"Failed to open mod store: {e}")
 
+    def _on_onetrick(self, icon, item):
+        """Open onetricks.gg in Rose's own window."""
+        log.info("OneTricks window requested from system tray")
+        try:
+            from main.account_gui import open_onetrick
+
+            open_onetrick()
+        except Exception as e:
+            log.error(f"Failed to open the OneTricks window: {e}")
+
     def _mods_in_game(self, item=None) -> bool:
         """The tick of "Mods in game": whether Rose puts mods in the game (injection/core/mods_switch.py)"""
         try:
@@ -391,6 +401,7 @@ class TrayManager:
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Account Switcher", self._on_account_switcher),
             pystray.MenuItem("Mod store", self._on_mod_store),
+            pystray.MenuItem("OneTricks.gg", self._on_onetrick),
             pystray.MenuItem("Mods in game", self._on_toggle_mods, checked=self._mods_in_game),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Open Mods Folder", self._on_open_mods),

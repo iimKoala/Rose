@@ -19,7 +19,8 @@ log = get_logger()
 _store_proc = None
 STORE_TITLE = "Rose - Mod store"  # main/mod_store.py's window title; a status may follow it
 ACCOUNTS_TITLE = "Rose - Accounts"  # main/account_window.py's window title
-ROSE_WINDOW_TITLES = (ACCOUNTS_TITLE, STORE_TITLE, "Rose - Installed mods", "Rose - Install mod")
+ONETRICK_TITLE = "Rose - OneTricks"  # main/onetrick.py's window title
+ROSE_WINDOW_TITLES = (ACCOUNTS_TITLE, STORE_TITLE, "Rose - Installed mods", "Rose - Install mod", ONETRICK_TITLE)
 
 
 def _rose_windows(*titles: str) -> list:
@@ -98,6 +99,26 @@ def open_mod_store() -> None:
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
     log.info("Mod store started")
+
+
+_onetrick_proc = None
+
+
+def open_onetrick() -> None:
+    """Start the OneTricks window (main/onetrick.py as its own program), or bring it to the front if it is open."""
+    global _onetrick_proc
+    if _show_window(ONETRICK_TITLE):
+        log.info("OneTricks window is already open: brought it to the front")
+        return
+    if _onetrick_proc is not None and _onetrick_proc.poll() is None:
+        log.info("OneTricks window is still starting")
+        return
+    _onetrick_proc = subprocess.Popen(
+        [sys.executable, "-c", "import runpy; runpy.run_path('main/onetrick.py', run_name='__main__')"],
+        cwd=str(Path(__file__).resolve().parent.parent),
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    log.info("OneTricks window started")
 
 
 _window_proc = None  # the account window (main/account_window.py as its own program), one at a time

@@ -104,6 +104,7 @@ BACKGROUND_MESSAGE_TYPES = frozenset({
     "mod-store-open",
     "mod-store-delete",
     "mod-store-rename",
+    "onetrick-open",  # looks for a running game first: a walk over the processes
 })
 
 
@@ -485,6 +486,8 @@ class MessageHandler(AccountHandlersMixin, BuildHandlersMixin, ModStoreHandlersM
         # Account switching messages: routed in account_handlers.py
         elif self._route_account_message(payload_type, payload):
             pass
+        elif payload_type == "onetrick-open":
+            self._handle_onetrick_open(payload)
         # Mod store messages (the Rose mod store window): routed in mod_store_handlers.py
         elif self._route_mod_store_message(payload_type, payload):
             pass
@@ -503,6 +506,20 @@ class MessageHandler(AccountHandlersMixin, BuildHandlersMixin, ModStoreHandlersM
             # Handle skin detection message
             self._handle_skin_detection(payload)
     
+    def _handle_onetrick_open(self, payload: dict) -> None:
+        """Ctrl+X in the client (the ROSE-OneTrick plugin): open the OneTricks window, as the tray menu does.
+        Not while a game runs: there Ctrl+X is the stats panel's (main/stats_panel.py)."""
+        try:
+            from main.account_gui import open_onetrick
+            from main.account_login import game_in_progress
+
+            if game_in_progress():
+                log.info("OneTricks window not opened: a game is running")
+                return
+            open_onetrick()
+        except Exception as e:
+            log.warning("onetrick-open failed: %s", e)
+
     def _handle_chroma_log(self, payload: dict) -> None:
         """Forward structured plugin logs at their requested severity."""
         source = str(payload.get("source") or "UnknownPlugin")[:64]

@@ -1,0 +1,8 @@
+{
+  "name": "ROSE-OneTrick",
+  "version": "1.0.0",
+  "description": "Ctrl+X in the client opens onetricks.gg in a window of Rose's own",
+  "author": "Rose Team",
+  "main": "index.js",
+  "enabled": true
+}

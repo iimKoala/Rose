@@ -78,8 +78,8 @@
 
   // Nav bar icons, drawn as masks in the client's gold like its own icons
   const ACCOUNT_ICON = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><circle cx='8' cy='7.5' r='3.5'/><path d='M1 20c0-3.9 3.1-6.5 7-6.5s7 2.6 7 6.5z'/><path d='M16 6.5h6m-2.5-2.5 2.5 2.5-2.5 2.5M22 13.5h-6m2.5-2.5-2.5 2.5 2.5 2.5' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/></svg>";
-  const STORE_ICON = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M5 8h14l1.2 12a1.2 1.2 0 0 1-1.2 1.3H5a1.2 1.2 0 0 1-1.2-1.3z'/><path d='M8.5 10V6.5a3.5 3.5 0 0 1 7 0V10' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'/></svg>";
-  const STORE_NAV_ITEM_ID = "rose-modstore-nav-item";
+  const AUTO_ACCEPT_ICON = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M9.5 17.6 4.4 12.5l1.9-1.9 3.2 3.2 8.2-8.2 1.9 1.9z'/></svg>";
+  const AUTO_ACCEPT_NAV_ITEM_ID = "rose-auto-accept-nav-item";
 
   // One nav bar button (icon, tooltip, click), placed after *afterEl*, or after Rose's own item
   function createNavButton(id, tooltipText, svg, onClick, afterEl) {
@@ -136,7 +136,7 @@
     return item;
   }
 
-  // The Account Switcher and Mod store buttons in the client nav bar
+  // The Account Switcher and Auto accept toggle buttons in the client nav bar
   function createNavIcon() {
     const accountItem = createNavButton(NAV_ITEM_ID, "Account Switcher", ACCOUNT_ICON, () => {
       if (panelOpen) {
@@ -145,12 +145,11 @@
         openAccountPanel();
       }
     });
-    createNavButton(STORE_NAV_ITEM_ID, "Mod store", STORE_ICON, () => {
-      sendRequest("mod-store-open")
-        .then((msg) => {
-          if (!msg.success) log("warn", "Mod store didn't open: " + (msg.error || "unknown"));
-        })
-        .catch((e) => log("warn", "Mod store didn't open: " + e.message));
+    createNavButton(AUTO_ACCEPT_NAV_ITEM_ID, "Auto accept", AUTO_ACCEPT_ICON, () => {
+      let next = true;
+      try { next = localStorage.getItem("rose-auto-accept") !== "1"; } catch (e) {}
+      try { localStorage.setItem("rose-auto-accept", next ? "1" : "0"); } catch (e) {}
+      window.dispatchEvent(new CustomEvent("rose-auto-accept-change"));
     }, accountItem);
   }
 

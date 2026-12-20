@@ -59,58 +59,13 @@
     const icon = item.querySelector(".menu-item-icon");
     const tooltip = item.querySelector(".menu-item-tooltip");
     const on = isOn();
-    if (icon) icon.style.backgroundColor = on ? COLOR_ON : COLOR_OFF;
+    if (icon) {
+      icon.style.backgroundColor = COLOR_ON; // same gold as native nav icons, both states
+      icon.style.filter = on
+        ? "drop-shadow(0 0 5px rgba(200,170,110,0.85)) drop-shadow(0 0 10px rgba(200,170,110,0.40))"
+        : "";
+    }
     if (tooltip) tooltip.textContent = tooltipFor(on);
-  }
-
-  function ensureButton() {
-    if (document.getElementById(NAV_ITEM_ID)) return;
-    const rightMenu = document.querySelector(".main-nav-bar .right-nav-menu");
-    if (!rightMenu) return;
-
-    const item = document.createElement("lol-uikit-navigation-item");
-    item.id = NAV_ITEM_ID;
-    item.className = "main-navigation-menu-item rose-auto-accept-nav";
-    item.setAttribute("margin-right", "10px");
-
-    const iconWrapper = document.createElement("div");
-    iconWrapper.style.display = "flex";
-    iconWrapper.style.alignItems = "center";
-    iconWrapper.style.justifyContent = "center";
-    iconWrapper.style.width = "100%";
-    iconWrapper.style.height = "100%";
-
-    const icon = document.createElement("div");
-    icon.className = "menu-item-icon";
-    icon.style.width = "24px";
-    icon.style.height = "24px";
-    icon.style.webkitMaskImage = 'url("data:image/svg+xml,' + encodeURIComponent(ICON) + '")';
-    icon.style.webkitMaskSize = "contain";
-    icon.style.webkitMaskRepeat = "no-repeat";
-    icon.style.webkitMaskPosition = "center";
-
-    const tooltip = document.createElement("div");
-    tooltip.className = "menu-item-tooltip";
-    tooltip.style.display = "none";
-
-    iconWrapper.appendChild(icon);
-    item.appendChild(iconWrapper);
-    item.appendChild(tooltip);
-
-    item.addEventListener("click", () => {
-      setOn(!isOn());
-      log(isOn() ? "Auto accept on" : "Auto accept off");
-    });
-
-    item.addEventListener("mouseenter", () => {
-      tooltip.style.display = "block";
-    });
-    item.addEventListener("mouseleave", () => {
-      tooltip.style.display = "none";
-    });
-
-    rightMenu.appendChild(item);
-    paint();
   }
 
   // What the client answers to one GET, or null when it fails or the client says no (a 404...)
@@ -142,7 +97,7 @@
 
   // shortcut: asks the client once a second while on, switch to the client's event socket if this ever shows as load
   function tick() {
-    ensureButton();
+    paint(); // self-heals the button's look once a second
     if (isOn()) look();
   }
 
@@ -150,6 +105,8 @@
     console.log(`${LOG_PREFIX} ${message}`);
   }
 
+  window.addEventListener("rose-auto-accept-change", () => paint());
+  paint(); // show a saved ON state's glow immediately instead of waiting up to a second
   setInterval(tick, POLL_MS);
   log("Started");
 })();
