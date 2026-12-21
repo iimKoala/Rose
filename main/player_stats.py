@@ -23,6 +23,7 @@ STATS_FILE = "player_stats.json"
 ART_FOLDER = "champions"  # in the guide's folder: a skin's loading screen art ({skin id}.jpg), a champion's square icon ({id}.png)
 ASSET_PREFIX = "/lol-game-data/assets/"  # pictures are only ever fetched from the client's game data
 RANKED_QUEUES = (420, 440)  # solo/duo and flex, in the client's match history
+AD_SHARE = {"kPhysical": 1.0, "kMixed": 0.5, "kMagic": 0.0}  # the client's damage types, as the physical share of the damage
 SESSION_TRIES, SESSION_WAIT_S = 10, 3.0  # the client can need a moment to list both teams
 
 
@@ -76,6 +77,18 @@ def skin_id(champion_id: int, index, rose: Optional[dict] = None) -> int:
     return champion_id * 1000
 
 
+def damage_profile(lcu, champion_id: int) -> dict:
+    """{"adShare", "damage"} of a champion, from the client's game data: how much of its damage is physical
+    (1 physical, 0.5 mixed, 0 magic; None when the client doesn't say) and how much damage it deals (1 to 3,
+    0 when the client doesn't say).
+    shortcut: the client's label for the champion, in three steps, not measured from games; use real damage
+    numbers if a source with every champion turns up (deeplol has none, and the client's match history had
+    a game on the champion for 4 players of 10, Dec 20)."""
+    data = (lcu.get(f"{ASSET_PREFIX}v1/champions/{champion_id}.json", timeout=5.0) or {}) if champion_id else {}
+    return {"adShare": AD_SHARE.get((data.get("tacticalInfo") or {}).get("damageType")),
+            "damage": int((data.get("playstyleInfo") or {}).get("damage") or 0)}
+
+
 def own_champion_record(lcu, champion_id: int) -> Optional[tuple]:
     """(wins, losses) on a champion in the user's own last ranked games, of the 20 games the League client
     lists; None when the client doesn't give them. The user's account is never sent to deeplol, so this is
@@ -124,7 +137,8 @@ def read_players(lcu, skins: Optional[dict] = None) -> Optional[dict]:
                          "level": int(who.get("summonerLevel") or 0), "me": bool(puuid) and puuid == me,
                          # hides their name (streamer mode): left off the team list, or listed with no account and no name (a bot has a name)
                          "hidden": bool(listed.get("hidden")) or not (puuid or listed.get("summonerName")),
-                         "ladderRank": 0, "ladderPercent": None, "peakLp": 0, **solo_queue(ranked)})
+                         "ladderRank": 0, "ladderPercent": None, "peakLp": 0, **solo_queue(ranked),
+                         **damage_profile(lcu, int(listed.get("championId") or 0))})
             # The client tells the losses of the user's own account only: without them there is no win rate
             team[-1]["lossesKnown"] = team[-1]["me"] or team[-1]["losses"] > 0
         teams.append(in_role_order(team))

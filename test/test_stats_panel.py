@@ -40,6 +40,25 @@ class RenderTest(unittest.TestCase):
         self.assertEqual((ahead(strong, weak), ahead(weak, strong), ahead(strong, strong), ahead(strong, new)), (0, 1, None, None))
         self.assertEqual(matchup_parts(player(championWins=0, championLosses=0))[1:3], ("58%", "season · 120"))
 
+    def test_the_bars_are_the_damage_physical_or_magic_of_a_champion_and_of_a_team(self):
+        from PIL import ImageColor
+
+        from main.stats_panel import AD, AP, CARD_H, CARD_W, PAD, TEAM_W, TRACK, _card, render, team_ad_share
+
+        carry, mage, support = player(adShare=1.0, damage=3), player(adShare=0.0, damage=3), player(adShare=0.0, damage=1)
+        self.assertAlmostEqual(team_ad_share([carry, support]), 0.75)  # the support deals a third of the carry's damage
+        self.assertAlmostEqual(team_ad_share([carry, mage, player(adShare=0.5, damage=0), player()]), 3.5 / 7)  # no rating counts as 1
+        self.assertIsNone(team_ad_share([player(), player(adShare=None)]))  # saved by an older Rose, or the client didn't say
+        with tempfile.TemporaryDirectory() as folder:
+            edge = lambda one, x: _card(one, Path(folder)).getpixel((x, CARD_H - 3))  # a card's bottom bar
+            colours = [ImageColor.getrgb(colour) for colour in (AD, AP, TRACK)]
+            self.assertEqual([edge(carry, 20), edge(mage, 20), edge(player(), 20)], colours)
+            mixed = player(adShare=0.5, hidden=True)  # the champion is known, whoever plays it
+            self.assertEqual([edge(mixed, 20), edge(mixed, CARD_W - 20)], colours[:2])
+            panel = render({"teams": [[carry, support], [mage]]}, Path(folder))
+            heading = lambda row, x: panel.getpixel((PAD + TEAM_W // 2 + x, PAD + 16 + row * (34 + CARD_H + 10)))  # a team's bar
+            self.assertEqual([heading(0, -100), heading(0, 100), heading(1, -100)], [colours[0], colours[1], colours[1]])
+
 
 class LoadingScreenTest(unittest.TestCase):
     def test_the_loading_screen_opens_it_once_and_the_game_closes_it(self):
@@ -91,9 +110,14 @@ class ArtTest(unittest.TestCase):
                                              {"puuid": "b", "championId": 1, "selectedSkinIndex": 7},
                                              {"puuid": "c", "championId": 2, "selectedSkinIndex": 5}]}
         lcu = mock.Mock()
-        lcu.get.side_effect = lambda path, **_: {"gameData": game} if path.endswith("/session") else {}
+        ahri = {"tacticalInfo": {"damageType": "kMagic"}, "playstyleInfo": {"damage": 3}}
+        lcu.get.side_effect = lambda path, **_: {"gameData": game} if path.endswith("/session") else ahri if path.endswith("/champions/103.json") else {}
         teams = player_stats.read_players(lcu, {1: 1019, 2: 103001})["teams"]  # Rose's skin for 2 is not a skin of 2
         self.assertEqual([one["skinId"] for team in teams for one in team], [103014, 1019, 2005, 3000])
+        # the client's damage type of the champion, and nothing for a champion it says nothing about
+        self.assertEqual([(one["adShare"], one["damage"]) for one in teams[0]], [(0.0, 3), (None, 0)])
+        self.assertEqual(player_stats.damage_profile(mock.Mock(**{"get.return_value": {"tacticalInfo": {"damageType": "kMixed"}}}), 96),
+                         {"adShare": 0.5, "damage": 0})
 
 
 @unittest.skipUnless(sys.platform == "win32", "the panel is a Windows window")

@@ -50,6 +50,14 @@ Checked in a real ranked game (Nov 14), field names only:
   counts the solo and flex games on the champion among the 20 games the client's match history lists
   (`/lol-match-history/v1/products/lol/current-summoner/matches`) and says "3 recent".
 
+- **A champion's damage** (Dec 20) is the client's own label, from the game data it serves
+  (`/lol-game-data/assets/v1/champions/{id}.json`): `tacticalInfo.damageType` is `kPhysical`, `kMagic` or
+  `kMixed` (all physical, all magic, half and half), and `playstyleInfo.damage` rates how much damage the
+  champion deals, 1 to 3 (Jinx 3, Leona 1). Three steps, so most cards' bars are one colour, and Kayle and
+  Kai'Sa read as all magic and all physical. Measured numbers were looked for and not found for every
+  player: deeplol's answers have no damage by type, and the client's match history, which has it, held a
+  game on the champion being played for 4 players of 10.
+
 - **Streamer mode** (the user, Nov 14: "their slot should be filled still, but blank with streamer mode note
   inside"). The client leaves a player who hides their name off `teamOne`/`teamTwo` and names them only in
   `playerChampionSelections` (a real ranked game listed four players on one team). Their account id is in
@@ -66,7 +74,10 @@ file, nothing is installed). Since Dec 9 a card is tall, as the loading screen's
 champion's loading screen art on top, fading into the name, the rank's emblem with the tier in gold and a
 thin LP bar (LP out of 100, full from Master up), the peak, and two records side by side: SEASON, and the
 champion's name. A rate is teal from 55%, red to 45%, and plain for fewer than five games. The bar along a
-card's bottom edge is the season's wins (teal) and losses (red). Role and level are small badges on the
+card's bottom edge is the champion's damage: physical (AD, orange) and magic (AP, blue). Until Dec 20 it
+was the season's wins and losses (the user: "i want it to be the champions ad/ap ratio's. show one for
+overall team ratios"). A team's heading has the same bar for the whole team, with both percentages, each
+champion counted by how much damage it deals. Role and level are small badges on the
 art; a third badge marks FIRST TIME (no solo queue game on the champion this season) or ONE TRICK (20 games
 or more on it, and at least half the season's). The user's own card has a gold edge.
 

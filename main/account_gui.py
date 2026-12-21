@@ -9,6 +9,8 @@ import ctypes
 import importlib.util
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 from utils.core.logging import get_logger
@@ -104,6 +106,20 @@ def open_mod_store() -> None:
 _onetrick_proc = None
 
 
+def _front_when_open(title: str, proc, wait=time.sleep) -> None:
+    """Bring a window that is starting to the front once it is there; gives up when its program ends.
+    Windows opens a window in front only for the program in front: started by a key pressed in the League
+    client (Ctrl+X, Dec 20) the OneTricks window opened behind the client, as if nothing had happened."""
+    while proc.poll() is None:
+        found = _rose_windows(title)
+        if found:
+            # compared in 32 bits: ctypes gives the window in front as a 32 bit number
+            if ctypes.windll.user32.GetForegroundWindow() & 0xFFFFFFFF != found[0] & 0xFFFFFFFF:
+                _show_window(title)
+            return
+        wait(0.2)
+
+
 def open_onetrick() -> None:
     """Start the OneTricks window (main/onetrick.py as its own program), or bring it to the front if it is open."""
     global _onetrick_proc
@@ -118,6 +134,7 @@ def open_onetrick() -> None:
         cwd=str(Path(__file__).resolve().parent.parent),
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
+    threading.Thread(target=_front_when_open, args=(ONETRICK_TITLE, _onetrick_proc), daemon=True).start()
     log.info("OneTricks window started")
 
 

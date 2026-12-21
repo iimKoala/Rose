@@ -39,6 +39,7 @@ ICON = 56  # a champion's square icon in the matchups column
 DARK, PANEL, CARD, EDGE = "#010a13", "#0a1428", "#0b1621", "#1e2d3d"
 GOLD, TEXT, GREY, GREEN, RED = "#c8aa6e", "#f0e6d2", "#a09b8c", "#0ac8b9", "#e84057"
 TRACK = "#2d312f"  # a bar's empty part: the card's colour under 18% gold, as on the account cards
+AD, AP = "#f0883a", "#4c9be8"  # physical and magic damage: orange and blue, as the game writes the two
 ROLES = {"TOP": "TOP", "JUNGLE": "JNG", "MIDDLE": "MID", "BOTTOM": "BOT", "UTILITY": "SUP"}
 APEX = ("MASTER", "GRANDMASTER", "CHALLENGER")  # no divisions, and a full LP bar, as on the account cards
 SMALL_SAMPLE = 5  # a win rate over fewer games than this keeps the plain colour: it says little
@@ -103,6 +104,15 @@ def team_rate(team: list) -> Optional[float]:
     """The players' season win rates averaged, over those that are known; None when none is"""
     rates = [rate for rate in map(win_rate, team) if rate is not None]
     return sum(rates) / len(rates) if rates else None
+
+
+def team_ad_share(team: list) -> Optional[float]:
+    """How much of a team's damage is physical, 0 to 1: its champions' shares (main/player_stats.py), each
+    counted by how much damage the client says the champion deals (1 to 3), so a support weighs less than a
+    carry. None when no champion's share is known."""
+    known = [(player["adShare"], player.get("damage") or 1) for player in team if isinstance(player.get("adShare"), (int, float))]
+    weight = sum(damage for _, damage in known)
+    return sum(share * damage for share, damage in known) / weight if weight else None
 
 
 def record_parts(wins, losses, known: bool = True, recent: bool = False) -> tuple:
@@ -239,12 +249,12 @@ def _badge(draw, x: int, y: int, text: str, colour: str = GREY, right: bool = Fa
     return left - 6 if right else left + width + 6
 
 
-def _split(draw, box: tuple, share: Optional[float]) -> None:
-    """A bar in two colours: teal for *share* of it (0 to 1), red for the rest; plain while it isn't known"""
+def _split(draw, box: tuple, share: Optional[float], first: str = GREEN, rest: str = RED) -> None:
+    """A bar in two colours: *first* (teal) for *share* of it (0 to 1), *rest* (red) for the remainder; plain while it isn't known"""
     left, top, right, bottom = box
-    draw.rectangle(box, fill=TRACK if share is None else RED)
+    draw.rectangle(box, fill=TRACK if share is None else rest)
     if share:
-        draw.rectangle((left, top, left + round((right - left) * share), bottom), fill=GREEN)
+        draw.rectangle((left, top, left + round((right - left) * share), bottom), fill=first)
 
 
 def _card(player: dict, pictures: Path) -> Image.Image:
@@ -261,6 +271,7 @@ def _card(player: dict, pictures: Path) -> Image.Image:
             end = _badge(draw, end, 8, badge)
     champion = player.get("champion") or "?"
     draw.text((x, 200), champion, font=_font(20, title=True), fill=TEXT, anchor="lm")
+    _split(draw, (0, CARD_H - 5, CARD_W - 1, CARD_H - 1), player.get("adShare"), AD, AP)  # the champion's damage: physical, magic
     if player.get("hidden"):  # streamer mode: the slot stays, with the champion and the role only
         draw.text((x, 252), "STREAMER MODE", font=_font(16, title=True), fill=GREY, anchor="lm")
         draw.text((x, 276), "Name and stats are hidden", font=_font(11), fill=GREY, anchor="lm")
@@ -294,8 +305,6 @@ def _card(player: dict, pictures: Path) -> Image.Image:
         draw.text((left, 315), label, font=_font(10, bold=True), fill=GREY, anchor="lm")
         draw.text((left, 336), big, font=_font(20, title=True), fill=rate_colour(rate, games), anchor="lm")
         draw.text((left, 355), small, font=_font(11), fill=GREY, anchor="lm")
-    season = win_rate(player)
-    _split(draw, (0, CARD_H - 5, CARD_W - 1, CARD_H - 1), None if season is None else season / 100)  # wins and losses
     draw.rectangle((0, 0, CARD_W - 1, CARD_H - 1), outline=GOLD if player.get("me") else EDGE, width=2 if player.get("me") else 1)
     return card
 
@@ -346,6 +355,12 @@ def render(stats: Optional[dict], pictures: Optional[Path] = None) -> Image.Imag
         average = team_rate(team)
         if average is not None:
             draw.text((PAD + TEAM_W, top + HEAD // 2 - 1), f"average win rate {round(average)}%", font=_font(12), fill=GREY, anchor="rm")
+        physical = team_ad_share(team)
+        if physical is not None:  # the team's damage, in the middle of its heading; the two labels say which colour is which
+            left, right, middle = PAD + TEAM_W // 2 - 150, PAD + TEAM_W // 2 + 150, top + HEAD // 2 - 1
+            draw.text((left - 8, middle), f"AD {round(100 * physical)}%", font=_font(12, bold=True), fill=AD, anchor="rm")
+            _split(draw, (left, middle - 3, right, middle + 3), physical, AD, AP)
+            draw.text((right + 8, middle), f"{100 - round(100 * physical)}% AP", font=_font(12, bold=True), fill=AP, anchor="lm")
         for index, player in enumerate(team[:5]):
             image.paste(_card(player, pictures), (PAD + index * (CARD_W + GAP), top + HEAD))
     if len(teams) > 1:
